@@ -28,7 +28,7 @@ export class SaveAircraftUseCase {
 
   // Matrículas bloqueadas: nunca são salvas, agregadas ou enviadas ao front.
   // Comparadas já normalizadas (maiúsculas, sem hífens).
-  private static readonly BLOCKED_CALLSIGNS = new Set(['PRPUB']);
+  private static readonly BLOCKED_CALLSIGNS = new Set(['PRPUB', 'PSGER']);
 
   private isInSaoPaulo(ac: AircraftRaw): boolean {
     const { minLat, maxLat, minLon, maxLon } = SaveAircraftUseCase.SP_BOUNDS;
