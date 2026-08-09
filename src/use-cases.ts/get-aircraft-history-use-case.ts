@@ -3,7 +3,7 @@ import { IAircraftsRepository } from "../repositories/aircrafts.repository.inter
 export class GetAircraftHistoryUseCase {
   constructor(private repository: IAircraftsRepository) {}
 
-  async execute(date: string) {
-    return this.repository.findByDate(date);
+  async execute(date: string, city = 'SP') {
+    return this.repository.findByDate(date, city);
   }
 }

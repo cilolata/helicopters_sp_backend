@@ -3,17 +3,18 @@ import prisma from "../../config/database";
 import { brtDateString, brtMidnightCutoff } from "../../utils/brt";
 
 export class AircraftsRepository {
-  async findToday() {
-    return this.findByDate(brtDateString());
+  async findToday(city = 'SP') {
+    return this.findByDate(brtDateString(), city);
   }
 
-  async findByDate(dateStr: string) {
+  async findByDate(dateStr: string, city = 'SP') {
     type Row = { icao_hex: string; last_callsign: string | null; first_seen: Date; last_seen: Date };
     return prisma.$queryRaw<Row[]>`
       SELECT a.icao_hex, a.last_callsign, df.first_seen, df.last_seen
       FROM daily_flights df
       JOIN aircraft a ON a.icao_hex = df.icao_hex
       WHERE df.flight_date = ${dateStr}
+        AND df.city = ${city}
       ORDER BY df.last_seen DESC
     `;
   }
@@ -32,7 +33,7 @@ export class AircraftsRepository {
     });
   }
 
-  async findForExport(dateStr: string) {
+  async findForExport(dateStr: string, city = 'SP') {
     type Row = {
       icao_hex: string; last_callsign: string | null; owner: string | null;
       model: string | null; operator: string | null;
@@ -46,6 +47,7 @@ export class AircraftsRepository {
       FROM daily_flights df
       JOIN aircraft a ON a.icao_hex = df.icao_hex
       WHERE df.flight_date = ${dateStr}
+        AND df.city = ${city}
       ORDER BY df.last_seen DESC
     `;
   }
@@ -58,12 +60,12 @@ export class AircraftsRepository {
     return result.count;
   }
 
-  async saveDailyFlight(icao_hex: string, flight_date: string, now: Date, lat: number, lon: number, altitude: number | null): Promise<void> {
-    // Gap > 15 min without a sighting = aircraft left SP; create a new visit record
+  async saveDailyFlight(icao_hex: string, flight_date: string, now: Date, lat: number, lon: number, altitude: number | null, city = 'SP'): Promise<void> {
+    // Gap > 15 min without a sighting = aircraft left the city; create a new visit record
     const GAP_MS = 15 * 60 * 1000;
     const cutoff = new Date(now.getTime() - GAP_MS);
     const active = await prisma.dailyFlight.findFirst({
-      where:   { icao_hex, flight_date, last_seen: { gte: cutoff } },
+      where:   { icao_hex, flight_date, city, last_seen: { gte: cutoff } },
       orderBy: { last_seen: 'desc' },
     });
     if (active) {
@@ -73,7 +75,7 @@ export class AircraftsRepository {
       });
     } else {
       await prisma.dailyFlight.create({
-        data: { icao_hex, flight_date, first_seen: now, last_seen: now, last_lat: lat, last_lon: lon, last_alt: altitude },
+        data: { icao_hex, flight_date, city, first_seen: now, last_seen: now, last_lat: lat, last_lon: lon, last_alt: altitude },
       });
     }
   }

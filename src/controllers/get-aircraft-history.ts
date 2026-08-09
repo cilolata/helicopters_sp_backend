@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { makeGetAircraftHistoryUseCase } from '../use-cases.ts/factory/make-get-aircraft-history';
-import { parseDateParam } from './validators';
+import { parseDateParam, parseCityParam } from './validators';
 
 export const aircraftsHistory = async (req: Request, res: Response) => {
   try {
@@ -9,7 +9,8 @@ export const aircraftsHistory = async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Parâmetro date inválido. Use YYYY-MM-DD.' });
       return;
     }
-    const result = await makeGetAircraftHistoryUseCase().execute(date);
+    const city = parseCityParam(req);
+    const result = await makeGetAircraftHistoryUseCase().execute(date, city);
     res.json(result);
   } catch (err) {
     console.error('[aircrafts/history]', err);

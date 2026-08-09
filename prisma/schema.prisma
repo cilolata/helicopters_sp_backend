@@ -47,6 +47,7 @@ model DailyFlight {
   id          Int      @id @default(autoincrement())
   icao_hex    String   @db.VarChar(6)
   flight_date String   @db.VarChar(10)
+  city        String   @default("SP") @db.VarChar(2)
   first_seen  DateTime @db.Timestamptz(6)
   last_seen   DateTime @db.Timestamptz(6)
   last_lat    Float?
@@ -55,6 +56,7 @@ model DailyFlight {
 
   @@index([icao_hex, flight_date, last_seen(sort: Desc)])
   @@index([flight_date])
+  @@index([city, flight_date])
   @@map("daily_flights")
 }
 
