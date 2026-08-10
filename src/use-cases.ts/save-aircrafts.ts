@@ -109,26 +109,23 @@ export class SaveAircraftUseCase {
       const alt = toAlt(ac.alt_geom) ?? toAlt(ac.alt_baro) ?? null;
       const city = inSP ? "SP" : "RJ";
 
-      // Only push to the live cache when the aircraft is in SP
-      // (the live map view is SP-centric; a separate RJ live view is not yet implemented)
-      if (inSP) {
-        live.push({
-          icao_hex: icao,
-          callsign: ac.flight?.trim() ?? null,
-          owner: entry?.owner ?? null,
-          model: entry?.model ?? null,
-          operator: entry?.operator ?? null,
-          altitude: alt,
-          ground_speed: ac.gs ?? null,
-          track: ac.track ?? null,
-          vert_rate: ac.baro_rate ?? ac.vert_rate ?? null,
-          lat: ac.lat!,
-          lon: ac.lon!,
-          on_ground: ac.ground ? 1 : 0,
-          captured_at: now.toISOString(),
-          type: "helicopter",
-        });
-      }
+      live.push({
+        icao_hex: icao,
+        callsign: ac.flight?.trim() ?? null,
+        owner: entry?.owner ?? null,
+        model: entry?.model ?? null,
+        operator: entry?.operator ?? null,
+        altitude: alt,
+        ground_speed: ac.gs ?? null,
+        track: ac.track ?? null,
+        vert_rate: ac.baro_rate ?? ac.vert_rate ?? null,
+        lat: ac.lat!,
+        lon: ac.lon!,
+        on_ground: ac.ground ? 1 : 0,
+        captured_at: now.toISOString(),
+        type: "helicopter",
+        city: inSP ? "SP" : "RJ",
+      });
 
       await Promise.all([
         ...(inSP ? [this.repository.savePosition(icao, ac.lat!, ac.lon!, alt)] : []),

@@ -13,6 +13,7 @@ export interface LiveAircraft {
   captured_at:  string;
   type:         'helicopter';
   operator:     string | null;
+  city:         'SP' | 'RJ';
 }
 
 let cache: LiveAircraft[] = [];
