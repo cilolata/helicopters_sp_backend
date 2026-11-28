@@ -88,8 +88,7 @@ async function init(): Promise<void> {
   const useCase = await makeSaveAircraftUseCase();
 
   const sources: { url: string; label: string }[] = [
-    { url: env.dump1090Url,  label: 'fonte-1' },
-    ...(env.dump1090Url2 ? [{ url: env.dump1090Url2, label: 'fonte-2' }] : []),
+    { url: env.dump1090Url, label: 'fonte-1' },
   ];
 
   let running = false;
