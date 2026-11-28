@@ -17,6 +17,8 @@ services:
         value: 30000
       - key: CORS_ORIGIN
         sync: false
+      - key: FR24_TOKEN
+        sync: false
       - key: OPENSKY_USER
         sync: false
       - key: OPENSKY_PASS

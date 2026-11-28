@@ -5,32 +5,30 @@ import { AircraftRaw, Dump1090Response } from "../entities/models/aircraft.inter
 const FETCH_TIMEOUT_MS = 25_000;
 
 
-// --- OpenSky response normalizer ---
-// State vector positions:
-// [hex, callsign, country, time_pos, last_contact, lon, lat, baro_alt_m,
-//  on_ground, velocity_ms, track, vert_rate_ms, sensors, geo_alt_m, squawk, spi, source]
-function normalizeOpenSky(data: { states: any[][] | null }): AircraftRaw[] {
-  if (!data.states) return [];
-  return data.states
-    .filter(s => s[5] != null && s[6] != null)
-    .map(s => ({
-      hex:       String(s[0]),
-      flight:    (s[1] as string)?.trim() || null,
-      lon:       s[5]  as number,
-      lat:       s[6]  as number,
-      alt_baro:  s[7]  != null ? Math.round((s[7]  as number) * 3.28084)  : null, // m → ft
-      on_ground: s[8]  as boolean,
-      gs:        s[9]  != null ? Math.round((s[9]  as number) * 1.94384)  : null, // m/s → kt
-      track:     s[10] as number | null,
-      vert_rate: s[11] != null ? Math.round((s[11] as number) * 196.85)   : null, // m/s → ft/min
-      squawk:    s[14] as string | null,
+// FR24 response: { data: [...] }
+// Fields already in correct units: alt=ft, gspeed=kt, vspeed=ft/min
+function normalizeFR24(data: { data: any[] }): AircraftRaw[] {
+  if (!Array.isArray(data.data)) return [];
+  return data.data
+    .filter(f => f.lat != null && f.lon != null && f.hex)
+    .map(f => ({
+      hex:       String(f.hex),
+      flight:    f.reg?.trim() || f.callsign?.trim() || null,
+      lat:       f.lat  as number,
+      lon:       f.lon  as number,
+      alt_baro:  f.alt  ?? null,
+      on_ground: f.alt === 0,
+      gs:        f.gspeed  ?? null,
+      track:     f.track   ?? null,
+      vert_rate: f.vspeed  ?? null,
+      squawk:    f.squawk  ?? null,
       messages:  1,
       category:  null,
     }));
 }
 
 function normalizeResponse(data: any): AircraftRaw[] {
-  if (data.states !== undefined) return normalizeOpenSky(data);
+  if (data.data !== undefined) return normalizeFR24(data);
   return (data as Dump1090Response).aircraft ?? (data as Dump1090Response).ac ?? [];
 }
 
@@ -39,7 +37,10 @@ function buildHeaders(url: string): Record<string, string> {
     'User-Agent': 'helicopters-radar/1.0',
     'Accept':     'application/json',
   };
-  if (url.includes('opensky-network.org') && env.openSkyUser && env.openSkyPass) {
+  if (url.includes('fr24api.flightradar24.com') && env.fr24Token) {
+    headers['Authorization']  = `Bearer ${env.fr24Token}`;
+    headers['Accept-Version'] = 'v1';
+  } else if (url.includes('opensky-network.org') && env.openSkyUser && env.openSkyPass) {
     const b64 = Buffer.from(`${env.openSkyUser}:${env.openSkyPass}`).toString('base64');
     headers['Authorization'] = `Basic ${b64}`;
   }
