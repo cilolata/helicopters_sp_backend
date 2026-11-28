@@ -4,20 +4,57 @@ import { AircraftRaw, Dump1090Response } from "../entities/models/aircraft.inter
 
 const FETCH_TIMEOUT_MS = 25_000;
 
+// OpenSky state vector index positions
+// [hex, callsign, country, time_pos, last_contact, lon, lat, baro_alt_m,
+//  on_ground, velocity_ms, track, vert_rate_ms, sensors, geo_alt_m, squawk, spi, source]
+function normalizeOpenSky(data: { states: any[][] | null }): AircraftRaw[] {
+  if (!data.states) return [];
+  return data.states
+    .filter(s => s[5] != null && s[6] != null) // must have lon + lat
+    .map(s => ({
+      hex:       String(s[0]),
+      flight:    (s[1] as string)?.trim() || null,
+      lon:       s[5]  as number,
+      lat:       s[6]  as number,
+      alt_baro:  s[7]  != null ? Math.round((s[7]  as number) * 3.28084)  : null, // m → ft
+      on_ground: s[8]  as boolean,
+      gs:        s[9]  != null ? Math.round((s[9]  as number) * 1.94384)  : null, // m/s → kt
+      track:     s[10] as number | null,
+      vert_rate: s[11] != null ? Math.round((s[11] as number) * 196.85)   : null, // m/s → ft/min
+      squawk:    s[14] as string | null,
+      messages:  1,   // OpenSky doesn't expose message count; 1 passes the ≥1 filter
+      category:  null,
+    }));
+}
+
+function normalizeResponse(data: any): AircraftRaw[] {
+  if (data.states !== undefined) return normalizeOpenSky(data);
+  return (data as Dump1090Response).aircraft ?? (data as Dump1090Response).ac ?? [];
+}
+
+function buildHeaders(url: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent': 'helicopters-radar/1.0',
+    'Accept':     'application/json',
+  };
+  if (url.includes('opensky-network.org') && env.openSkyUser && env.openSkyPass) {
+    const token = Buffer.from(`${env.openSkyUser}:${env.openSkyPass}`).toString('base64');
+    headers['Authorization'] = `Basic ${token}`;
+  }
+  return headers;
+}
+
 async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'helicopters-radar/1.0', 'Accept': 'application/json' },
-    });
+    const res = await fetch(url, { signal: controller.signal, headers: buildHeaders(url) });
     if (!res.ok) {
       console.error(`❌ Erro na coleta ${label}: HTTP ${res.status} ${res.statusText}`);
       return [];
     }
-    const data = await res.json() as Dump1090Response;
-    return data.aircraft ?? data.ac ?? [];
+    const data = await res.json();
+    return normalizeResponse(data);
   } catch (err: any) {
     if (err?.name === 'AbortError') {
       console.error(`❌ Erro na coleta ${label}: timeout após ${FETCH_TIMEOUT_MS}ms`);
@@ -30,9 +67,6 @@ async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
   }
 }
 
-// Merge multiple source arrays, deduplicating by hex.
-// When the same aircraft appears in both sources, keeps the entry
-// with more messages (fresher / higher-quality data).
 function mergeAircraft(lists: AircraftRaw[][]): AircraftRaw[] {
   const map = new Map<string, AircraftRaw>();
   for (const list of lists) {
@@ -52,7 +86,7 @@ async function init(): Promise<void> {
   const useCase = await makeSaveAircraftUseCase();
 
   const sources: { url: string; label: string }[] = [
-    { url: env.dump1090Url, label: 'fonte-1' },
+    { url: env.dump1090Url,  label: 'fonte-1' },
     ...(env.dump1090Url2 ? [{ url: env.dump1090Url2, label: 'fonte-2' }] : []),
   ];
 
@@ -62,11 +96,9 @@ async function init(): Promise<void> {
     if (running) return;
     running = true;
     try {
-      const lists = await Promise.all(sources.map(s => fetchSource(s.url, s.label)));
+      const lists  = await Promise.all(sources.map(s => fetchSource(s.url, s.label)));
       const merged = mergeAircraft(lists);
-      if (merged.length > 0) {
-        await useCase.execute({ ac: merged });
-      }
+      if (merged.length > 0) await useCase.execute({ ac: merged });
     } finally {
       running = false;
     }
