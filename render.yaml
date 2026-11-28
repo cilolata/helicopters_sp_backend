@@ -23,9 +23,5 @@ services:
         sync: false
       - key: OPENSKY_PASS
         sync: false
-      - key: OPENSKY_CLIENT_ID
-        sync: false
-      - key: OPENSKY_CLIENT_SECRET
-        sync: false
       - key: BLOCKED_CALLSIGNS
         sync: false

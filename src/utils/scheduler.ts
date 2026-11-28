@@ -4,38 +4,6 @@ import { AircraftRaw, Dump1090Response } from "../entities/models/aircraft.inter
 
 const FETCH_TIMEOUT_MS = 25_000;
 
-// --- OpenSky OAuth2 token cache ---
-let openSkyToken: string | null = null;
-let openSkyTokenExpiry = 0;
-
-async function getOpenSkyToken(): Promise<string | null> {
-  if (!env.openSkyClientId || !env.openSkyClientSecret) return null;
-  if (openSkyToken && Date.now() < openSkyTokenExpiry) return openSkyToken;
-
-  try {
-    const res = await fetch('https://opensky-network.org/api/auth/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type:    'client_credentials',
-        client_id:     env.openSkyClientId,
-        client_secret: env.openSkyClientSecret,
-      }),
-    });
-    if (!res.ok) {
-      console.error(`❌ OpenSky token: HTTP ${res.status}`);
-      return null;
-    }
-    const data = await res.json() as { access_token: string; expires_in: number };
-    openSkyToken = data.access_token;
-    // Renew 60s before actual expiry
-    openSkyTokenExpiry = Date.now() + (data.expires_in - 60) * 1000;
-    return openSkyToken;
-  } catch (err: any) {
-    console.error('❌ OpenSky token:', err?.message ?? err);
-    return null;
-  }
-}
 
 // --- OpenSky response normalizer ---
 // State vector positions:
@@ -66,20 +34,14 @@ function normalizeResponse(data: any): AircraftRaw[] {
   return (data as Dump1090Response).aircraft ?? (data as Dump1090Response).ac ?? [];
 }
 
-async function buildHeaders(url: string): Promise<Record<string, string>> {
+function buildHeaders(url: string): Record<string, string> {
   const headers: Record<string, string> = {
     'User-Agent': 'helicopters-radar/1.0',
     'Accept':     'application/json',
   };
-  if (url.includes('opensky-network.org')) {
-    const token = await getOpenSkyToken();
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    } else if (env.openSkyUser && env.openSkyPass) {
-      // Fallback: Basic Auth (legacy accounts)
-      const b64 = Buffer.from(`${env.openSkyUser}:${env.openSkyPass}`).toString('base64');
-      headers['Authorization'] = `Basic ${b64}`;
-    }
+  if (url.includes('opensky-network.org') && env.openSkyUser && env.openSkyPass) {
+    const b64 = Buffer.from(`${env.openSkyUser}:${env.openSkyPass}`).toString('base64');
+    headers['Authorization'] = `Basic ${b64}`;
   }
   return headers;
 }
@@ -88,7 +50,7 @@ async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: controller.signal, headers: await buildHeaders(url) });
+    const res = await fetch(url, { signal: controller.signal, headers: buildHeaders(url) });
     if (!res.ok) {
       console.error(`❌ Erro na coleta ${label}: HTTP ${res.status} ${res.statusText}`);
       return [];
