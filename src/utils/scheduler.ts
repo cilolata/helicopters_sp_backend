@@ -8,7 +8,10 @@ async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'helicopters-radar/1.0', 'Accept': 'application/json' },
+    });
     if (!res.ok) {
       console.error(`❌ Erro na coleta ${label}: HTTP ${res.status} ${res.statusText}`);
       return [];

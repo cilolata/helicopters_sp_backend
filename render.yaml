@@ -16,6 +16,6 @@ services:
       - key: DUMP1090_HOST_2
         sync: false
       - key: POLL_INTERVAL_MS
-        value: 5000
+        value: 30000
       - key: CORS_ORIGIN
         sync: false

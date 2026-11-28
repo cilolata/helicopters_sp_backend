@@ -13,6 +13,10 @@ import { aircraftRoute } from "./controllers/get-aircraft-route";
 
 const app = express();
 
+// Render (and most PaaS) sit behind a reverse proxy that sets X-Forwarded-For.
+// Without this, express-rate-limit throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
+app.set('trust proxy', 1);
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
