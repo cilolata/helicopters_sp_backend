@@ -33,7 +33,7 @@ app.use(helmet({
 }));
 
 app.use(cors({ origin: env.corsOrigin }));
-app.use(express.json());
+app.use(express.json({ limit: '10kb' }));
 
 const liveLimit    = rateLimit({ windowMs: 10_000, limit: 10, standardHeaders: true, legacyHeaders: false });
 const historyLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });

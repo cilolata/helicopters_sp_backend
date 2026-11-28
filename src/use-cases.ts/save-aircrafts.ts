@@ -31,9 +31,14 @@ export class SaveAircraftUseCase {
     maxLon: -46.365,
   };
 
-  // Matrículas bloqueadas: nunca são salvas, agregadas ou enviadas ao front.
+  // Matrículas bloqueadas: carregadas da env var BLOCKED_CALLSIGNS (CSV, ex: "PRPUB,PSGER").
   // Comparadas já normalizadas (maiúsculas, sem hífens).
-  private static readonly BLOCKED_CALLSIGNS = new Set(["PRPUB", "PSGER"]);
+  private static readonly BLOCKED_CALLSIGNS = new Set(
+    (process.env.BLOCKED_CALLSIGNS ?? "")
+      .split(",")
+      .map(s => s.trim().replace(/-/g, "").toUpperCase())
+      .filter(Boolean)
+  );
 
   private isInSaoPaulo(ac: AircraftRaw): boolean {
     const { minLat, maxLat, minLon, maxLon } = SaveAircraftUseCase.SP_BOUNDS;
@@ -79,8 +84,7 @@ export class SaveAircraftUseCase {
       if (!isHelicopter) continue;
       if (
         this.isPolice(entry) ||
-        callsign.includes("PRPUB") ||
-        callsign.includes("PSGER")
+        SaveAircraftUseCase.BLOCKED_CALLSIGNS.has(callsign)
       )
         continue;
 

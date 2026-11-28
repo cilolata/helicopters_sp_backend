@@ -19,3 +19,5 @@ services:
         value: 30000
       - key: CORS_ORIGIN
         sync: false
+      - key: BLOCKED_CALLSIGNS
+        sync: false
