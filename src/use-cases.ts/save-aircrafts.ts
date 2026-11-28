@@ -71,8 +71,6 @@ export class SaveAircraftUseCase {
     for (const ac of list) {
       if (ac.on_ground != null && ac.ground == null) ac.ground = ac.on_ground;
       if (!this.isValid(ac)) continue;
-
-      if (!this.isInSaoPaulo(ac)) continue;
       if (ac.ground) continue;
 
       const callsign = ac.flight ? normalizeCallsign(ac.flight) : "";
@@ -86,6 +84,7 @@ export class SaveAircraftUseCase {
       )
         continue;
 
+      const inSP = this.isInSaoPaulo(ac);
       const icao = ac.hex.toUpperCase().padStart(6, "0");
       const alt = toAlt(ac.alt_geom) ?? toAlt(ac.alt_baro) ?? null;
 
@@ -104,31 +103,33 @@ export class SaveAircraftUseCase {
         on_ground: ac.ground ? 1 : 0,
         captured_at: now.toISOString(),
         type: "helicopter",
-        city: "SP",
+        city: inSP ? "SP" : null,
       });
 
-      await Promise.all([
-        this.repository.savePosition(icao, ac.lat!, ac.lon!, alt),
-        this.repository.saveDailyFlight(
-          icao,
-          brtDate,
-          now,
-          ac.lat!,
-          ac.lon!,
-          alt,
-          "SP",
-        ),
-        this.repository.saveAircraft({
-          icao_hex: icao,
-          first_seen: now,
-          last_seen: now,
-          last_callsign: ac.flight?.trim().slice(0, 10) ?? null,
-          last_squawk: ac.squawk?.slice(0, 4) ?? null,
-          operator: entry?.operator ?? null,
-          owner: entry?.owner ?? null,
-          model: entry?.model ?? null,
-        }),
-      ]);
+      if (inSP) {
+        await Promise.all([
+          this.repository.savePosition(icao, ac.lat!, ac.lon!, alt),
+          this.repository.saveDailyFlight(
+            icao,
+            brtDate,
+            now,
+            ac.lat!,
+            ac.lon!,
+            alt,
+            "SP",
+          ),
+          this.repository.saveAircraft({
+            icao_hex: icao,
+            first_seen: now,
+            last_seen: now,
+            last_callsign: ac.flight?.trim().slice(0, 10) ?? null,
+            last_squawk: ac.squawk?.slice(0, 4) ?? null,
+            operator: entry?.operator ?? null,
+            owner: entry?.owner ?? null,
+            model: entry?.model ?? null,
+          }),
+        ]);
+      }
     }
 
     updateCache(live);
