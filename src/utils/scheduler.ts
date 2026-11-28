@@ -29,7 +29,6 @@ async function init(): Promise<void> {
   const useCase = await makeSaveAircraftUseCase();
 
   let runningSP = false;
-  let runningRJ = false;
 
   async function collectSP(): Promise<void> {
     if (runningSP) return;
@@ -37,21 +36,7 @@ async function init(): Promise<void> {
     try { await poll(env.dump1090Url, "SP", useCase); } finally { runningSP = false; }
   }
 
-  async function collectRJ(): Promise<void> {
-    if (!env.dump1090UrlRJ) return;
-    if (runningRJ) return;
-    runningRJ = true;
-    try { await poll(env.dump1090UrlRJ, "RJ", useCase); } finally { runningRJ = false; }
-  }
-
-  // Stagger RJ by half the interval so SP and RJ never fire simultaneously,
-  // keeping total request rate within adsb.lol's ~15 req/min limit.
-  const halfInterval = Math.floor(env.pollIntervalMs / 2);
   collectSP();
-  setTimeout(() => {
-    collectRJ();
-    setInterval(collectRJ, env.pollIntervalMs);
-  }, halfInterval);
   setInterval(collectSP, env.pollIntervalMs);
 }
 

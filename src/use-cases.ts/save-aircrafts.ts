@@ -31,29 +31,12 @@ export class SaveAircraftUseCase {
     maxLon: -46.365,
   };
 
-  private static readonly RJ_BOUNDS = {
-    minLat: -23.09,
-    maxLat: -22.74,
-    minLon: -43.80,
-    maxLon: -43.09,
-  };
-
   // Matrículas bloqueadas: nunca são salvas, agregadas ou enviadas ao front.
   // Comparadas já normalizadas (maiúsculas, sem hífens).
   private static readonly BLOCKED_CALLSIGNS = new Set(["PRPUB", "PSGER"]);
 
   private isInSaoPaulo(ac: AircraftRaw): boolean {
     const { minLat, maxLat, minLon, maxLon } = SaveAircraftUseCase.SP_BOUNDS;
-    return (
-      ac.lat! >= minLat &&
-      ac.lat! <= maxLat &&
-      ac.lon! >= minLon &&
-      ac.lon! <= maxLon
-    );
-  }
-
-  private isInRioDeJaneiro(ac: AircraftRaw): boolean {
-    const { minLat, maxLat, minLon, maxLon } = SaveAircraftUseCase.RJ_BOUNDS;
     return (
       ac.lat! >= minLat &&
       ac.lat! <= maxLat &&
@@ -89,9 +72,7 @@ export class SaveAircraftUseCase {
       if (ac.on_ground != null && ac.ground == null) ac.ground = ac.on_ground;
       if (!this.isValid(ac)) continue;
 
-      const inSP = this.isInSaoPaulo(ac);
-      const inRJ = !inSP && this.isInRioDeJaneiro(ac);
-      if (!inSP && !inRJ) continue;
+      if (!this.isInSaoPaulo(ac)) continue;
       if (ac.ground) continue;
 
       const callsign = ac.flight ? normalizeCallsign(ac.flight) : "";
@@ -107,7 +88,6 @@ export class SaveAircraftUseCase {
 
       const icao = ac.hex.toUpperCase().padStart(6, "0");
       const alt = toAlt(ac.alt_geom) ?? toAlt(ac.alt_baro) ?? null;
-      const city = inSP ? "SP" : "RJ";
 
       live.push({
         icao_hex: icao,
@@ -124,11 +104,11 @@ export class SaveAircraftUseCase {
         on_ground: ac.ground ? 1 : 0,
         captured_at: now.toISOString(),
         type: "helicopter",
-        city: inSP ? "SP" : "RJ",
+        city: "SP",
       });
 
       await Promise.all([
-        ...(inSP ? [this.repository.savePosition(icao, ac.lat!, ac.lon!, alt)] : []),
+        this.repository.savePosition(icao, ac.lat!, ac.lon!, alt),
         this.repository.saveDailyFlight(
           icao,
           brtDate,
@@ -136,7 +116,7 @@ export class SaveAircraftUseCase {
           ac.lat!,
           ac.lon!,
           alt,
-          city,
+          "SP",
         ),
         this.repository.saveAircraft({
           icao_hex: icao,
