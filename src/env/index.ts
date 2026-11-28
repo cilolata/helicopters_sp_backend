@@ -5,5 +5,6 @@ export const env = {
   corsOrigin:     process.env.CORS_ORIGIN                ?? "",
   openSkyUser: process.env.OPENSKY_USER ?? "",
   openSkyPass: process.env.OPENSKY_PASS ?? "",
-  fr24Token:   process.env.FR24_TOKEN   ?? "",
+  fr24Token:   process.env.FR24_TOKEN    ?? "",
+  adsbLolKey:  process.env.ADSB_LOL_KEY ?? "",
 };

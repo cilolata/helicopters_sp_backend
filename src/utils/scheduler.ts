@@ -38,7 +38,9 @@ function buildHeaders(url: string): Record<string, string> {
     'User-Agent': 'helicopters-radar/1.0',
     'Accept':     'application/json',
   };
-  if (url.includes('fr24api.flightradar24.com') && env.fr24Token) {
+  if (url.includes('adsb.lol') && env.adsbLolKey) {
+    headers['Authorization'] = `Bearer ${env.adsbLolKey}`;
+  } else if (url.includes('fr24api.flightradar24.com') && env.fr24Token) {
     headers['Authorization']  = `Bearer ${env.fr24Token}`;
     headers['Accept-Version'] = 'v1';
   } else if (url.includes('opensky-network.org') && env.openSkyUser && env.openSkyPass) {

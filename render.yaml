@@ -19,6 +19,8 @@ services:
         sync: false
       - key: FR24_TOKEN
         sync: false
+      - key: ADSB_LOL_KEY
+        sync: false
       - key: OPENSKY_USER
         sync: false
       - key: OPENSKY_PASS
