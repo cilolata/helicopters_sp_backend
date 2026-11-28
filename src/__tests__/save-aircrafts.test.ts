@@ -152,6 +152,24 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
     await useCase.execute(response);
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
   });
+
+  it('aceita dados normalizados do FR24 — reg vira flight para match ANAC', async () => {
+    // normalizeFR24 coloca o reg em flight; SaveAircraftUseCase normaliza PP-AIS → PPAIS
+    const response: Dump1090Response = {
+      ac: [{ ...validHelicopter, flight: 'PP-AIS' }],
+    };
+    await useCase.execute(response);
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejeita dados FR24 com on_ground=true (alt=0)', async () => {
+    // normalizeFR24 seta on_ground=true quando alt=0
+    const response: Dump1090Response = {
+      ac: [{ ...validHelicopter, on_ground: true }],
+    };
+    await useCase.execute(response);
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+  });
 });
 
 describe('SaveAircraftUseCase — integridade dos dados salvos', () => {

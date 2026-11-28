@@ -7,17 +7,18 @@ const FETCH_TIMEOUT_MS = 25_000;
 
 // FR24 response: { data: [...] }
 // Fields already in correct units: alt=ft, gspeed=kt, vspeed=ft/min
-function normalizeFR24(data: { data: any[] }): AircraftRaw[] {
+// Uses reg (aircraft registration) as flight so ANAC registry lookup works.
+export function normalizeFR24(data: { data: any[] }): AircraftRaw[] {
   if (!Array.isArray(data.data)) return [];
   return data.data
     .filter(f => f.lat != null && f.lon != null && f.hex)
     .map(f => ({
       hex:       String(f.hex),
       flight:    f.reg?.trim() || f.callsign?.trim() || null,
-      lat:       f.lat  as number,
-      lon:       f.lon  as number,
-      alt_baro:  f.alt  ?? null,
-      on_ground: f.alt === 0,
+      lat:       f.lat     as number,
+      lon:       f.lon     as number,
+      alt_baro:  f.alt     ?? null,
+      on_ground: f.alt == null || f.alt === 0,
       gs:        f.gspeed  ?? null,
       track:     f.track   ?? null,
       vert_rate: f.vspeed  ?? null,
@@ -27,8 +28,8 @@ function normalizeFR24(data: { data: any[] }): AircraftRaw[] {
     }));
 }
 
-function normalizeResponse(data: any): AircraftRaw[] {
-  if (data.data !== undefined) return normalizeFR24(data);
+export function normalizeResponse(data: any): AircraftRaw[] {
+  if (Array.isArray(data?.data)) return normalizeFR24(data);
   return (data as Dump1090Response).aircraft ?? (data as Dump1090Response).ac ?? [];
 }
 
