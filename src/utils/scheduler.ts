@@ -4,13 +4,47 @@ import { AircraftRaw, Dump1090Response } from "../entities/models/aircraft.inter
 
 const FETCH_TIMEOUT_MS = 25_000;
 
-// OpenSky state vector index positions
+// --- OpenSky OAuth2 token cache ---
+let openSkyToken: string | null = null;
+let openSkyTokenExpiry = 0;
+
+async function getOpenSkyToken(): Promise<string | null> {
+  if (!env.openSkyClientId || !env.openSkyClientSecret) return null;
+  if (openSkyToken && Date.now() < openSkyTokenExpiry) return openSkyToken;
+
+  try {
+    const res = await fetch('https://opensky-network.org/api/auth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type:    'client_credentials',
+        client_id:     env.openSkyClientId,
+        client_secret: env.openSkyClientSecret,
+      }),
+    });
+    if (!res.ok) {
+      console.error(`❌ OpenSky token: HTTP ${res.status}`);
+      return null;
+    }
+    const data = await res.json() as { access_token: string; expires_in: number };
+    openSkyToken = data.access_token;
+    // Renew 60s before actual expiry
+    openSkyTokenExpiry = Date.now() + (data.expires_in - 60) * 1000;
+    return openSkyToken;
+  } catch (err: any) {
+    console.error('❌ OpenSky token:', err?.message ?? err);
+    return null;
+  }
+}
+
+// --- OpenSky response normalizer ---
+// State vector positions:
 // [hex, callsign, country, time_pos, last_contact, lon, lat, baro_alt_m,
 //  on_ground, velocity_ms, track, vert_rate_ms, sensors, geo_alt_m, squawk, spi, source]
 function normalizeOpenSky(data: { states: any[][] | null }): AircraftRaw[] {
   if (!data.states) return [];
   return data.states
-    .filter(s => s[5] != null && s[6] != null) // must have lon + lat
+    .filter(s => s[5] != null && s[6] != null)
     .map(s => ({
       hex:       String(s[0]),
       flight:    (s[1] as string)?.trim() || null,
@@ -22,7 +56,7 @@ function normalizeOpenSky(data: { states: any[][] | null }): AircraftRaw[] {
       track:     s[10] as number | null,
       vert_rate: s[11] != null ? Math.round((s[11] as number) * 196.85)   : null, // m/s → ft/min
       squawk:    s[14] as string | null,
-      messages:  1,   // OpenSky doesn't expose message count; 1 passes the ≥1 filter
+      messages:  1,
       category:  null,
     }));
 }
@@ -32,14 +66,20 @@ function normalizeResponse(data: any): AircraftRaw[] {
   return (data as Dump1090Response).aircraft ?? (data as Dump1090Response).ac ?? [];
 }
 
-function buildHeaders(url: string): Record<string, string> {
+async function buildHeaders(url: string): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'User-Agent': 'helicopters-radar/1.0',
     'Accept':     'application/json',
   };
-  if (url.includes('opensky-network.org') && env.openSkyUser && env.openSkyPass) {
-    const token = Buffer.from(`${env.openSkyUser}:${env.openSkyPass}`).toString('base64');
-    headers['Authorization'] = `Basic ${token}`;
+  if (url.includes('opensky-network.org')) {
+    const token = await getOpenSkyToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    } else if (env.openSkyUser && env.openSkyPass) {
+      // Fallback: Basic Auth (legacy accounts)
+      const b64 = Buffer.from(`${env.openSkyUser}:${env.openSkyPass}`).toString('base64');
+      headers['Authorization'] = `Basic ${b64}`;
+    }
   }
   return headers;
 }
@@ -48,7 +88,7 @@ async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: controller.signal, headers: buildHeaders(url) });
+    const res = await fetch(url, { signal: controller.signal, headers: await buildHeaders(url) });
     if (!res.ok) {
       console.error(`❌ Erro na coleta ${label}: HTTP ${res.status} ${res.statusText}`);
       return [];
