@@ -18,21 +18,25 @@ npm run registry:build-json  # rebuild ANAC registry from dados_aeronaves.json (
 
 ## Architecture
 
-Express + TypeScript backend. Polls a live flight data API, filters results to São Paulo helicopter registrations (matched against the ANAC registry), persists to PostgreSQL via Prisma, and serves a live in-memory cache plus historical queries.
+Express + TypeScript backend. Polls up to three live flight data sources in parallel, filters results to Brazilian helicopter registrations (matched against the ANAC registry), persists São Paulo positions to PostgreSQL via Prisma, and serves a live in-memory cache plus historical queries.
 
 ### Data flow
 
 1. `src/utils/scheduler.ts` runs `SaveAircraftUseCase` on startup and every `POLL_INTERVAL_MS` (default 30s), with a skip-if-running guard and 25s fetch timeout.
-2. `scheduler.ts` normalizes the API response before passing it to the use case:
+2. All configured sources (`DUMP1090_HOST`, `DUMP1090_HOST_2`, `DUMP1090_HOST_3`) are fetched in parallel. Results are merged by `mergeAircraft()` — when the same ICAO hex appears in multiple sources, the entry with more ADS-B messages wins.
+3. `scheduler.ts` normalizes each source's response before merging:
    - **FR24 format** (`{ data: [...] }`) — detected via `Array.isArray(data.data)`, converted by `normalizeFR24()`. Uses `reg` (aircraft registration) as `flight` so ANAC registry matching works. Units already in ft/kt/ft-per-min.
    - **dump1090 / adsb.fi format** (`{ aircraft: [...] }` or `{ ac: [...] }`) — passed through as-is.
-3. `SaveAircraftUseCase` (`src/use-cases.ts/save-aircrafts.ts`):
+4. `SaveAircraftUseCase` (`src/use-cases.ts/save-aircrafts.ts`):
    - Accepts the unified `AircraftRaw[]` shape.
-   - Discards aircraft outside São Paulo bounding box (lat −24.01…−23.356, lon −46.826…−46.365), on ground, missing hex/lat/lon, or with fewer than 1 ADS-B message.
-   - **Classification**: looks up normalized callsign (uppercased, hyphens stripped) in `helicopterRegistry` (ANAC registry). Only aircraft whose registration matches a registry entry are kept.
+   - Discards aircraft that are on ground, missing hex/lat/lon, or with fewer than 1 ADS-B message.
+   - **Classification**: looks up normalized callsign (uppercased, hyphens stripped) in `helicopterRegistry` (ANAC registry). Only aircraft whose registration matches a registry entry, or with ADS-B category `A7`, are kept.
    - Police aircraft and entries in `BLOCKED_CALLSIGNS` are silently dropped.
-   - Writes to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel) and updates the in-memory live cache (`src/lib/aircraft-cache.ts`).
-4. `src/utils/cleanup.ts` deletes positions older than the current BRT day at UTC 03:00 (BRT midnight) via a self-rescheduling `setTimeout`.
+   - **Geographic filter (two levels)**:
+     - `BR_BOUNDS` (lat −33.75…5.27, lon −73.99…−28.85) — aircraft outside Brazil are discarded; they never reach the live cache.
+     - `SP_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — only São Paulo aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel).
+   - All aircraft that pass the Brazil filter are added to the in-memory live cache (`src/lib/aircraft-cache.ts`), regardless of SP bounds.
+5. `src/utils/cleanup.ts` deletes positions older than the current BRT day at UTC 03:00 (BRT midnight) via a self-rescheduling `setTimeout`.
 
 ### ANAC registry
 
@@ -98,13 +102,26 @@ worker/
 | `DATABASE_URL` | — | Prisma pooled connection URL (required) |
 | `DIRECT_URL` | — | Direct DB URL for Prisma migrations (required) |
 | `PORT` | `3000` | Express listen port |
-| `DUMP1090_HOST` | — | ADS-B / flight data API URL |
+| `DUMP1090_HOST` | — | Primary ADS-B source URL (required) |
+| `DUMP1090_HOST_2` | `""` | Secondary ADS-B source URL (optional) |
+| `DUMP1090_HOST_3` | `""` | Tertiary ADS-B source URL (optional) |
 | `POLL_INTERVAL_MS` | `5000` | Polling interval in ms (production: 30000) |
 | `CORS_ORIGIN` | `""` | Allowed CORS origin (must match frontend URL exactly) |
-| `FR24_TOKEN` | `""` | Bearer token for the flight data API |
+| `FR24_TOKEN` | `""` | Bearer token for FlightRadar24 API |
+| `ADSB_LOL_KEY` | `""` | Bearer token for adsb.lol API (optional — works without key) |
 | `BLOCKED_CALLSIGNS` | `""` | CSV of registrations to suppress (e.g. `PRPUB,PSGER`) |
 | `OPENSKY_USER` | `""` | OpenSky Network username (fallback, not used in production) |
 | `OPENSKY_PASS` | `""` | OpenSky Network password (fallback, not used in production) |
+
+### Recommended free sources for production (SP center: −23.5505, −46.6333, 60 nm)
+
+| Source | URL pattern |
+|---|---|
+| adsb.fi | `https://opendata.adsb.fi/api/v2/lat/-23.5505/lon/-46.6333/dist/60` |
+| airplanes.live | `https://api.airplanes.live/v2/point/-23.5505/-46.6333/60` |
+| adsb.lol | `https://api.adsb.lol/v2/lat/-23.5505/lon/-46.6333/dist/60` |
+
+All three are free, require no key, and cover the São Paulo metro area with minimal wasted data. Set them as `DUMP1090_HOST`, `DUMP1090_HOST_2`, `DUMP1090_HOST_3` respectively.
 
 ## Security notes
 
