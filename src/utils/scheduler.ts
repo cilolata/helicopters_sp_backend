@@ -2,8 +2,16 @@ import { env } from "../env";
 import { makeSaveAircraftUseCase } from "../use-cases.ts/factory/make-save-aircrafts";
 import { AircraftRaw, Dump1090Response } from "../entities/models/aircraft.interface";
 
-const FETCH_TIMEOUT_MS = 25_000;
+const FETCH_TIMEOUT_MS    = 25_000;
+const BACKOFF_DEFAULT_MS  = 60_000;              // fallback when no reset header present
+const LOW_QUOTA_THRESHOLD = 20;                  // warn when x-ratelimit-remaining drops below this
+const NET_ERR_BACKOFFS_MS = [2*60_000, 5*60_000, 15*60_000]; // escalating network-error delays
 
+// per-source transient state — all reset on process restart
+const sourceDisabled     = new Map<string, string>(); // label → reason  (permanent this session)
+const sourceBackoffUntil = new Map<string, number>(); // label → epoch ms (temporary)
+const sourceNetErrCount  = new Map<string, number>(); // label → consecutive network errors
+const sourceWasHealthy   = new Set<string>();          // sources that had at least one success
 
 // FR24 response: { data: [...] }
 // Fields already in correct units: alt=ft, gspeed=kt, vspeed=ft/min
@@ -50,23 +58,81 @@ function buildHeaders(url: string): Record<string, string> {
   return headers;
 }
 
+function resolveBackoffMs(res: Response): number {
+  const retryAfter = parseInt(res.headers.get('Retry-After')       ?? '');
+  const rlReset    = parseInt(res.headers.get('x-ratelimit-reset') ?? '');
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return retryAfter * 1000;
+  if (Number.isFinite(rlReset)    && rlReset    > 0) return rlReset    * 1000;
+  return BACKOFF_DEFAULT_MS;
+}
+
 async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
+  // 1 — permanently disabled this session (403 or irrecoverable)
+  const disableReason = sourceDisabled.get(label);
+  if (disableReason) return [];
+
+  // 2 — temporary backoff window (429 / network errors)
+  if (Date.now() < (sourceBackoffUntil.get(label) ?? 0)) return [];
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, { signal: controller.signal, headers: buildHeaders(url) });
-    if (!res.ok) {
-      console.error(`❌ Erro na coleta ${label}: HTTP ${res.status} ${res.statusText}`);
+
+    // ── 403: access denied — disable permanently this session, log once ──────
+    if (res.status === 403) {
+      sourceDisabled.set(label, '403 Forbidden');
+      console.error(`❌ ${label}: acesso negado (403) — fonte desativada até reinício. Verifique credenciais.`);
       return [];
     }
+
+    // ── 429: rate limited — back off for the exact window the API reports ─────
+    if (res.status === 429) {
+      const delayMs  = resolveBackoffMs(res);
+      const resumeAt = new Date(Date.now() + delayMs).toLocaleTimeString('pt-BR');
+      sourceBackoffUntil.set(label, Date.now() + delayMs);
+      console.warn(`⚠️  ${label}: limite atingido (429) — pausado por ${Math.round(delayMs / 60_000)}min (retoma ~${resumeAt})`);
+      return [];
+    }
+
+    // ── other HTTP errors — log and return empty, do not disable ─────────────
+    if (!res.ok) {
+      console.error(`❌ ${label}: HTTP ${res.status} ${res.statusText}`);
+      return [];
+    }
+
+    // ── success path ──────────────────────────────────────────────────────────
+    sourceNetErrCount.delete(label);
+    sourceBackoffUntil.delete(label);
+
+    // proactive quota warning
+    const remaining = parseInt(res.headers.get('x-ratelimit-remaining') ?? '');
+    if (Number.isFinite(remaining) && remaining <= LOW_QUOTA_THRESHOLD && remaining > 0) {
+      console.warn(`⚠️  ${label}: cota diária baixa — ${remaining} requisições restantes`);
+    }
+
+    if (!sourceWasHealthy.has(label)) {
+      sourceWasHealthy.add(label);
+    } else if (sourceBackoffUntil.has(label)) {
+      console.info(`✅ ${label}: fonte recuperada`);
+    }
+
     const data = await res.json();
     return normalizeResponse(data);
+
   } catch (err: any) {
     if (err?.name === 'AbortError') {
-      console.error(`❌ Erro na coleta ${label}: timeout após ${FETCH_TIMEOUT_MS}ms`);
+      console.error(`❌ ${label}: timeout após ${FETCH_TIMEOUT_MS / 1000}s`);
     } else {
-      console.error(`❌ Erro na coleta ${label}:`, err?.cause ?? err?.message ?? err);
+      console.error(`❌ ${label}:`, err?.cause ?? err?.message ?? err);
     }
+
+    // exponential backoff on consecutive network errors
+    const count   = (sourceNetErrCount.get(label) ?? 0) + 1;
+    sourceNetErrCount.set(label, count);
+    const delayMs = NET_ERR_BACKOFFS_MS[Math.min(count - 1, NET_ERR_BACKOFFS_MS.length - 1)];
+    sourceBackoffUntil.set(label, Date.now() + delayMs);
+
     return [];
   } finally {
     clearTimeout(timer);
@@ -93,14 +159,30 @@ async function init(): Promise<void> {
 
   const sources = env.dump1090Urls.map((url, i) => ({ url, label: `fonte-${i + 1}` }));
 
+  // first source is primary; the rest are backups activated only when primary yields nothing
+  const [primary, ...backups] = sources;
+
   let running = false;
 
   async function collect(): Promise<void> {
     if (running) return;
     running = true;
     try {
-      const lists  = await Promise.all(sources.map(s => fetchSource(s.url, s.label)));
-      const merged = mergeAircraft(lists);
+      let merged: AircraftRaw[] = [];
+
+      if (primary) {
+        merged = await fetchSource(primary.url, primary.label);
+      }
+
+      // activate backups only when primary is silent (down, rate-limited, or no data)
+      if (merged.length === 0 && backups.length > 0) {
+        const lists = await Promise.all(backups.map(s => fetchSource(s.url, s.label)));
+        merged = mergeAircraft(lists);
+        if (merged.length > 0) {
+          console.info(`ℹ️  usando fonte(s) de backup (primária sem dados)`);
+        }
+      }
+
       if (merged.length > 0) await useCase.execute({ ac: merged });
     } finally {
       running = false;
