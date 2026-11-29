@@ -10,6 +10,7 @@
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
     "registry:build": "node scripts/build-anac-registry.js",
+    "registry:build-json": "node scripts/build-anac-from-json.js",
     "test": "jest"
   },
   "dependencies": {

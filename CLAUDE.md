@@ -12,7 +12,8 @@ npm test              # jest (src/__tests__/**/*.test.ts)
 npm run db:migrate    # prisma migrate dev
 npm run db:generate   # regenerate Prisma client after schema changes
 npm run db:studio     # Prisma Studio UI
-npm run registry:build  # rebuild ANAC registry from CSV
+npm run registry:build       # rebuild ANAC registry from CSV
+npm run registry:build-json  # rebuild ANAC registry from dados_aeronaves.json (extrai owner + operator)
 ```
 
 ## Architecture
