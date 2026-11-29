@@ -24,6 +24,13 @@ export class SaveAircraftUseCase {
     private registry: Map<string, AnacEntry>,
   ) {}
 
+  private static readonly BR_BOUNDS = {
+    minLat: -33.75,
+    maxLat:   5.27,
+    minLon: -73.99,
+    maxLon: -28.85,
+  };
+
   private static readonly SP_BOUNDS = {
     minLat: -24.01,
     maxLat: -23.356,
@@ -40,13 +47,12 @@ export class SaveAircraftUseCase {
       .filter(Boolean)
   );
 
-  private isInSaoPaulo(ac: AircraftRaw): boolean {
-    const { minLat, maxLat, minLon, maxLon } = SaveAircraftUseCase.SP_BOUNDS;
+  private isInBounds(ac: AircraftRaw, bounds: typeof SaveAircraftUseCase.BR_BOUNDS): boolean {
     return (
-      ac.lat! >= minLat &&
-      ac.lat! <= maxLat &&
-      ac.lon! >= minLon &&
-      ac.lon! <= maxLon
+      ac.lat! >= bounds.minLat &&
+      ac.lat! <= bounds.maxLat &&
+      ac.lon! >= bounds.minLon &&
+      ac.lon! <= bounds.maxLon
     );
   }
 
@@ -88,7 +94,9 @@ export class SaveAircraftUseCase {
       )
         continue;
 
-      const inSP = this.isInSaoPaulo(ac);
+      const inBR = this.isInBounds(ac, SaveAircraftUseCase.BR_BOUNDS);
+      if (!inBR) continue;
+      const inSP = this.isInBounds(ac, SaveAircraftUseCase.SP_BOUNDS);
       const icao = ac.hex.toUpperCase().padStart(6, "0");
       const alt = toAlt(ac.alt_geom) ?? toAlt(ac.alt_baro) ?? null;
 

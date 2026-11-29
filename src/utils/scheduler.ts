@@ -91,9 +91,7 @@ function mergeAircraft(lists: AircraftRaw[][]): AircraftRaw[] {
 async function init(): Promise<void> {
   const useCase = await makeSaveAircraftUseCase();
 
-  const sources: { url: string; label: string }[] = [
-    { url: env.dump1090Url, label: 'fonte-1' },
-  ];
+  const sources = env.dump1090Urls.map((url, i) => ({ url, label: `fonte-${i + 1}` }));
 
   let running = false;
 
