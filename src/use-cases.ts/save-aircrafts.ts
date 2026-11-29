@@ -132,9 +132,12 @@ export class SaveAircraftUseCase {
         city: inSPCity ? "SP" : "SP_STATE",
       });
 
+      // Save position trail for all SP-state aircraft so the route track
+      // follows the helicopter even when it flies outside the municipality.
+      await this.repository.savePosition(icao, ac.lat!, ac.lon!, alt)
+
       if (inSPCity) {
         await Promise.all([
-          this.repository.savePosition(icao, ac.lat!, ac.lon!, alt),
           this.repository.saveDailyFlight(
             icao,
             brtDate,

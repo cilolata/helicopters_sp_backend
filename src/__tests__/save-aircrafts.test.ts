@@ -95,18 +95,22 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
 
-  it('não salva no banco aeronave no estado SP mas fora do município (norte da cidade)', async () => {
-    // Campinas: dentro do estado SP, fora do município de SP → cache sim, DB não
+  it('salva posição para aeronave no estado SP fora do município (Campinas) e NÃO chama saveDailyFlight', async () => {
+    // Campinas: dentro do estado SP, fora do município de SP
+    // → savePosition SIM (para o trail funcionar fora do município)
+    // → saveDailyFlight NÃO (histórico/estatísticas só para SP cidade)
     await useCase.execute(makeResponse({ lat: -22.9, lon: -47.06 }));
-    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+    expect(mockRepo.saveDailyFlight).not.toHaveBeenCalled();
     expect(getCache()).toHaveLength(1);
     expect(getCache()[0].city).toBe('SP_STATE');
   });
 
-  it('não salva no banco aeronave no estado SP mas fora do município (leste)', async () => {
+  it('salva posição para aeronave no estado SP fora do município (São José dos Campos) e NÃO chama saveDailyFlight', async () => {
     // São José dos Campos: dentro do estado SP, fora do município de SP
     await useCase.execute(makeResponse({ lat: -23.19, lon: -45.88 }));
-    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+    expect(mockRepo.saveDailyFlight).not.toHaveBeenCalled();
     expect(getCache()[0].city).toBe('SP_STATE');
   });
 
