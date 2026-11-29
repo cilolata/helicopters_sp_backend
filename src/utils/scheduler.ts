@@ -190,10 +190,13 @@ async function init(): Promise<void> {
   }
 
   collect();
-  setInterval(collect, env.pollIntervalMs);
+  setInterval(collect, env.pollIntervalMs).unref();
 }
 
 init().catch(err => {
   console.error('❌ Falha ao inicializar scheduler:', err);
   process.exit(1);
 });
+
+// exported for unit tests only — not part of the public API
+export { fetchSource, sourceDisabled, sourceBackoffUntil, sourceNetErrCount, sourceWasHealthy };
