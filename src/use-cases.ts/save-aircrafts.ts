@@ -26,12 +26,21 @@ export class SaveAircraftUseCase {
 
   private static readonly BR_BOUNDS = {
     minLat: -33.75,
-    maxLat:   5.27,
+    maxLat: 5.27,
     minLon: -73.99,
     maxLon: -28.85,
   };
 
-  private static readonly SP_BOUNDS = {
+  // Bounding box do estado de SP — gate para o cache ao vivo
+  private static readonly SP_STATE_BOUNDS = {
+    minLat: -25.32,
+    maxLat: -19.78,
+    minLon: -53.11,
+    maxLon: -44.16,
+  };
+
+  // Bounding box do município de SP — gate para gravação em banco
+  private static readonly SP_CITY_BOUNDS = {
     minLat: -24.01,
     maxLat: -23.356,
     minLon: -46.826,
@@ -43,11 +52,14 @@ export class SaveAircraftUseCase {
   private static readonly BLOCKED_CALLSIGNS = new Set(
     (process.env.BLOCKED_CALLSIGNS ?? "")
       .split(",")
-      .map(s => s.trim().replace(/-/g, "").toUpperCase())
-      .filter(Boolean)
+      .map((s) => s.trim().replace(/-/g, "").toUpperCase())
+      .filter(Boolean),
   );
 
-  private isInBounds(ac: AircraftRaw, bounds: typeof SaveAircraftUseCase.BR_BOUNDS): boolean {
+  private isInBounds(
+    ac: AircraftRaw,
+    bounds: typeof SaveAircraftUseCase.BR_BOUNDS,
+  ): boolean {
     return (
       ac.lat! >= bounds.minLat &&
       ac.lat! <= bounds.maxLat &&
@@ -96,7 +108,9 @@ export class SaveAircraftUseCase {
 
       const inBR = this.isInBounds(ac, SaveAircraftUseCase.BR_BOUNDS);
       if (!inBR) continue;
-      const inSP = this.isInBounds(ac, SaveAircraftUseCase.SP_BOUNDS);
+      const inSPState = this.isInBounds(ac, SaveAircraftUseCase.SP_STATE_BOUNDS);
+      if (!inSPState) continue;
+      const inSPCity = this.isInBounds(ac, SaveAircraftUseCase.SP_CITY_BOUNDS);
       const icao = ac.hex.toUpperCase().padStart(6, "0");
       const alt = toAlt(ac.alt_geom) ?? toAlt(ac.alt_baro) ?? null;
 
@@ -115,10 +129,10 @@ export class SaveAircraftUseCase {
         on_ground: ac.ground ? 1 : 0,
         captured_at: now.toISOString(),
         type: "helicopter",
-        city: inSP ? "SP" : null,
+        city: inSPCity ? "SP" : "SP_STATE",
       });
 
-      if (inSP) {
+      if (inSPCity) {
         await Promise.all([
           this.repository.savePosition(icao, ac.lat!, ac.lon!, alt),
           this.repository.saveDailyFlight(

@@ -95,20 +95,32 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
 
-  it('rejeita aeronave fora dos limites de São Paulo (norte)', async () => {
-    await useCase.execute(makeResponse({ lat: -22.0, lon: -46.63 }));
+  it('não salva no banco aeronave no estado SP mas fora do município (norte da cidade)', async () => {
+    // Campinas: dentro do estado SP, fora do município de SP → cache sim, DB não
+    await useCase.execute(makeResponse({ lat: -22.9, lon: -47.06 }));
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    expect(getCache()).toHaveLength(1);
+    expect(getCache()[0].city).toBe('SP_STATE');
   });
 
-  it('rejeita aeronave fora dos limites de São Paulo (leste)', async () => {
-    await useCase.execute(makeResponse({ lat: -23.55, lon: -45.0 }));
+  it('não salva no banco aeronave no estado SP mas fora do município (leste)', async () => {
+    // São José dos Campos: dentro do estado SP, fora do município de SP
+    await useCase.execute(makeResponse({ lat: -23.19, lon: -45.88 }));
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    expect(getCache()[0].city).toBe('SP_STATE');
   });
 
-  it('aceita aeronave nos limites extremos de São Paulo', async () => {
-    // Sul-oeste extremo (dentro)
+  it('rejeita aeronave fora do estado de SP (outro estado)', async () => {
+    // Curitiba (PR) — fora dos bounds do estado de SP
+    await useCase.execute(makeResponse({ lat: -25.43, lon: -49.27 }));
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    expect(getCache()).toHaveLength(0);
+  });
+
+  it('salva no banco aeronave no município de SP e marca city=SP', async () => {
     await useCase.execute(makeResponse({ lat: -23.99, lon: -46.80 }));
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+    expect(getCache()[0].city).toBe('SP');
   });
 
   it('inclui owner e model corretos no cache ao vivo', async () => {
