@@ -35,7 +35,7 @@ Express + TypeScript backend. Polls up to three live flight data sources in para
    - **Geographic filter (two levels)**:
      - `BR_BOUNDS` (lat −33.75…5.27, lon −73.99…−28.85) — aircraft outside Brazil are discarded; they never reach the live cache.
      - `SP_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — only São Paulo aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel).
-   - All aircraft that pass the Brazil filter are added to the in-memory live cache (`src/lib/aircraft-cache.ts`), regardless of SP bounds.
+   - All aircraft that pass the Brazil filter are added to the in-memory live cache (`src/lib/aircraft-cache.ts`), regardless of SP bounds. `GET /aircrafts` then filters the cache by `city === 'SP'` before returning (see `get-helicopters-use-case.ts`).
 5. `src/utils/cleanup.ts` deletes positions older than the current BRT day at UTC 03:00 (BRT midnight) via a self-rescheduling `setTimeout`.
 
 ### ANAC registry
@@ -46,7 +46,7 @@ Loaded at startup from the `anac_registry` table in the database. Maps normalize
 
 | Route | Rate limit | Description |
 |---|---|---|
-| `GET /aircrafts` | 10 req/10s | Live helicopters (in-memory cache) |
+| `GET /aircrafts` | 10 req/10s | Live helicopters (in-memory cache) — returns only aircraft with `city='SP'` (São Paulo municipality) |
 | `GET /aircrafts/today` | 30 req/60s | All aircraft seen today (BRT day) |
 | `GET /aircrafts/history?date=YYYY-MM-DD` | 30 req/60s | Aircraft seen on a given BRT day |
 | `GET /aircrafts/export?date=YYYY-MM-DD` | 30 req/60s | Same as history with last known position |
