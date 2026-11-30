@@ -21,7 +21,7 @@ jest.mock('../config/database', () => ({
 
 import prisma from '../config/database';
 import { AircraftsRepository } from '../repositories/db/aircrafts';
-import { brtDateString, brtMidnightCutoff } from '../utils/brt';
+import { brtDateString, brtMidnightCutoff, msUntilNextBRTMidnight } from '../utils/brt';
 
 const queryRaw      = prisma.$queryRaw        as jest.Mock;
 const positionFindMany = prisma.position.findMany as jest.Mock;
@@ -76,6 +76,41 @@ describe('brtMidnightCutoff — início do dia BRT em UTC', () => {
     expect(cutoff.getUTCMilliseconds()).toBe(0);
   });
 });
+
+// ─── msUntilNextBRTMidnight ──────────────────────────────────────────────────
+
+describe('msUntilNextBRTMidnight — ms até próxima meia-noite BRT', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('retorna valor positivo', () => {
+    expect(msUntilNextBRTMidnight()).toBeGreaterThan(0);
+  });
+
+  it('quando agora < 03:00 UTC aponta para 03:00 UTC do mesmo dia', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2025-07-07T01:00:00Z'));
+    const ms = msUntilNextBRTMidnight();
+    // 03:00 UTC - 01:00 UTC = 2 horas = 7200000 ms
+    expect(ms).toBeCloseTo(2 * 60 * 60 * 1000, -3);
+  });
+
+  it('quando agora > 03:00 UTC aponta para 03:00 UTC do dia seguinte', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2025-07-07T10:00:00Z'));
+    const ms = msUntilNextBRTMidnight();
+    // 03:00 UTC amanhã (2025-07-08T03:00) - 10:00 UTC hoje = 17 horas
+    expect(ms).toBeCloseTo(17 * 60 * 60 * 1000, -3);
+  });
+
+  it('exatamente em 03:00 UTC aponta para 03:00 UTC do dia seguinte', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2025-07-07T03:00:00.000Z'));
+    const ms = msUntilNextBRTMidnight();
+    expect(ms).toBeCloseTo(24 * 60 * 60 * 1000, -3);
+  });
+});
+
+// ─── AircraftsRepository — findByDate ───────────────────────────────────────
 
 describe('AircraftsRepository — findByDate', () => {
   beforeEach(() => jest.clearAllMocks());
