@@ -4,7 +4,6 @@ import { Request, Response } from 'express';
 
 const mockHistoryExecute  = jest.fn().mockResolvedValue([]);
 const mockTodayExecute    = jest.fn().mockResolvedValue([]);
-const mockExportExecute   = jest.fn().mockResolvedValue([]);
 const mockRouteExecute    = jest.fn().mockResolvedValue([]);
 
 jest.mock('../use-cases.ts/factory/make-get-aircraft-history', () => ({
@@ -12,9 +11,6 @@ jest.mock('../use-cases.ts/factory/make-get-aircraft-history', () => ({
 }));
 jest.mock('../use-cases.ts/factory/make-get-today-aircrafts', () => ({
   makeGetTodayAircraftsUseCase: jest.fn(() => ({ execute: mockTodayExecute })),
-}));
-jest.mock('../use-cases.ts/factory/make-get-aircraft-export', () => ({
-  makeGetAircraftExportUseCase: jest.fn(() => ({ execute: mockExportExecute })),
 }));
 jest.mock('../use-cases.ts/factory/make-get-aircraft-route', () => ({
   makeGetAircraftRouteUseCase: jest.fn(() => ({ execute: mockRouteExecute })),
@@ -25,7 +21,6 @@ jest.mock('../use-cases.ts/factory/make-save-helicopters', () => ({
 
 import { aircraftsHistory }  from '../controllers/get-aircraft-history';
 import { aircraftsToday }    from '../controllers/get-today-aircrafts';
-import { aircraftsExport }   from '../controllers/get-aircraft-export';
 import { aircraftRoute }     from '../controllers/get-aircraft-route';
 import { aircrafts }         from '../controllers/get-helicopters';
 
@@ -178,29 +173,6 @@ describe('aircraftsToday', () => {
     const res = mockRes();
     await aircraftsToday(mockReq(), res as unknown as Response);
     expect(res.status).toHaveBeenCalledWith(500);
-  });
-});
-
-// ─── GET /aircrafts/export ────────────────────────────────────────────────────
-
-describe('aircraftsExport', () => {
-  it('retorna 400 quando date está ausente', async () => {
-    const res = mockRes();
-    await aircraftsExport(mockReq(), res as unknown as Response);
-    expect(res.status).toHaveBeenCalledWith(400);
-  });
-
-  it('retorna 400 para formato de data inválido', async () => {
-    const res = mockRes();
-    await aircraftsExport(mockReq({ date: '2025/07/15' }), res as unknown as Response);
-    expect(res.status).toHaveBeenCalledWith(400);
-  });
-
-  it('retorna 200 e passa date + city ao use case', async () => {
-    const res = mockRes();
-    await aircraftsExport(mockReq({ date: '2025-07-15' }), res as unknown as Response);
-    expect(mockExportExecute).toHaveBeenCalledWith('2025-07-15', 'SP');
-    expect(res.json).toHaveBeenCalledWith([]);
   });
 });
 

@@ -1,8 +1,6 @@
 export interface LiveAircraft {
   icao_hex:     string;
   callsign:     string | null;
-  owner:        string | null;
-  model:        string | null;
   altitude:     number | null;
   ground_speed: number | null;
   track:        number | null;
@@ -12,7 +10,6 @@ export interface LiveAircraft {
   on_ground:    number;
   captured_at:  string;
   type:         'helicopter';
-  operator:     string | null;
   city:         string | null;
 }
 

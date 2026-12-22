@@ -3,11 +3,7 @@ import { IAircraftsRepository } from '../repositories/aircrafts.repository.inter
 import { Dump1090Response } from '../entities/models/aircraft.interface';
 import { getCache } from '../lib/aircraft-cache';
 
-const testRegistry = new Map([
-  ['PPAIS', { owner: 'JOÃO FICTÍCIO DA SILVA', model: 'R44',  operator: null }],
-  ['PPDUM', { owner: 'DU MOTOS LTDA',          model: 'R66',  operator: null }],
-  ['PRAEL', { owner: 'EMPRESA AEREA LTDA',      model: 'S61',  operator: null }],
-]);
+const testRegistry = new Set(['PPAIS', 'PPDUM', 'PRAEL']);
 
 const mockRepo: IAircraftsRepository = {
   savePosition:       jest.fn().mockResolvedValue(undefined),
@@ -15,12 +11,10 @@ const mockRepo: IAircraftsRepository = {
   saveDailyFlight:    jest.fn().mockResolvedValue(undefined),
   findToday:          jest.fn().mockResolvedValue([]),
   findByDate:         jest.fn().mockResolvedValue([]),
-  findForExport:      jest.fn().mockResolvedValue([]),
   findRoute:          jest.fn().mockResolvedValue([]),
   deleteOldPositions: jest.fn().mockResolvedValue(0),
 };
 
-// Helicóptero válido dentro de São Paulo
 const validHelicopter = {
   hex:      'e48832',
   flight:   'PP-AIS',
@@ -96,9 +90,6 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
   });
 
   it('salva posição para aeronave no estado SP fora do município (Campinas) e NÃO chama saveDailyFlight', async () => {
-    // Campinas: dentro do estado SP, fora do município de SP
-    // → savePosition SIM (para o trail funcionar fora do município)
-    // → saveDailyFlight NÃO (histórico/estatísticas só para SP cidade)
     await useCase.execute(makeResponse({ lat: -22.9, lon: -47.06 }));
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
     expect(mockRepo.saveDailyFlight).not.toHaveBeenCalled();
@@ -107,7 +98,6 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
   });
 
   it('salva posição para aeronave no estado SP fora do município (São José dos Campos) e NÃO chama saveDailyFlight', async () => {
-    // São José dos Campos: dentro do estado SP, fora do município de SP
     await useCase.execute(makeResponse({ lat: -23.19, lon: -45.88 }));
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
     expect(mockRepo.saveDailyFlight).not.toHaveBeenCalled();
@@ -115,7 +105,6 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
   });
 
   it('rejeita aeronave fora do estado de SP (outro estado)', async () => {
-    // Curitiba (PR) — fora dos bounds do estado de SP
     await useCase.execute(makeResponse({ lat: -25.43, lon: -49.27 }));
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
     expect(getCache()).toHaveLength(0);
@@ -127,20 +116,6 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
     expect(getCache()[0].city).toBe('SP');
   });
 
-  it('inclui owner e model corretos no cache ao vivo', async () => {
-    await useCase.execute(makeResponse({ flight: 'PPAIS' }));
-    const cache = getCache();
-    expect(cache[0].owner).toBe('JOÃO FICTÍCIO DA SILVA');
-    expect(cache[0].model).toBe('R44');
-  });
-
-  it('preenche owner e model de outro helicóptero do registro', async () => {
-    await useCase.execute(makeResponse({ flight: 'PP-DUM', hex: 'abc123' }));
-    const cache = getCache();
-    expect(cache[0].owner).toBe('DU MOTOS LTDA');
-    expect(cache[0].model).toBe('R66');
-  });
-
   it('padeia ICAO hex para 6 caracteres', async () => {
     await useCase.execute(makeResponse({ hex: '1a2' }));
     expect(mockRepo.savePosition).toHaveBeenCalledWith('0001A2', expect.any(Number), expect.any(Number), expect.anything());
@@ -149,40 +124,31 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
   it('processa múltiplas aeronaves e filtra corretamente', async () => {
     const response: Dump1090Response = {
       aircraft: [
-        { ...validHelicopter, flight: 'PPAIS', hex: 'aaa111' },   // válido
-        { ...validHelicopter, flight: 'DESCONHECIDO', hex: 'bbb222' }, // rejeitado
-        { ...validHelicopter, flight: 'PP-DUM', hex: 'ccc333' },   // válido
-        { ...validHelicopter, flight: 'PPAIS', ground: true, hex: 'ddd444' }, // rejeitado (solo)
+        { ...validHelicopter, flight: 'PPAIS', hex: 'aaa111' },
+        { ...validHelicopter, flight: 'DESCONHECIDO', hex: 'bbb222' },
+        { ...validHelicopter, flight: 'PP-DUM', hex: 'ccc333' },
+        { ...validHelicopter, flight: 'PPAIS', ground: true, hex: 'ddd444' },
       ],
     };
     await useCase.execute(response);
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(2);
-    const cache = getCache();
-    expect(cache).toHaveLength(2);
+    expect(getCache()).toHaveLength(2);
   });
 
   it('usa fonte alternativa "ac" (formato adsb.fi)', async () => {
-    const response: Dump1090Response = {
-      ac: [{ ...validHelicopter }],
-    };
+    const response: Dump1090Response = { ac: [{ ...validHelicopter }] };
     await useCase.execute(response);
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
   });
 
   it('aceita dados normalizados do FR24 — reg vira flight para match ANAC', async () => {
-    // normalizeFR24 coloca o reg em flight; SaveAircraftUseCase normaliza PP-AIS → PPAIS
-    const response: Dump1090Response = {
-      ac: [{ ...validHelicopter, flight: 'PP-AIS' }],
-    };
+    const response: Dump1090Response = { ac: [{ ...validHelicopter, flight: 'PP-AIS' }] };
     await useCase.execute(response);
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
   });
 
-  it('rejeita dados FR24 com on_ground=true (alt=0)', async () => {
-    // normalizeFR24 seta on_ground=true quando alt=0
-    const response: Dump1090Response = {
-      ac: [{ ...validHelicopter, on_ground: true }],
-    };
+  it('rejeita dados FR24 com on_ground=true', async () => {
+    const response: Dump1090Response = { ac: [{ ...validHelicopter, on_ground: true }] };
     await useCase.execute(response);
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
@@ -198,12 +164,7 @@ describe('SaveAircraftUseCase — integridade dos dados salvos', () => {
 
   it('salva posição com lat/lon/altitude corretos', async () => {
     await useCase.execute(makeResponse({ alt_geom: 1200 }));
-    expect(mockRepo.savePosition).toHaveBeenCalledWith(
-      expect.any(String),
-      -23.55,
-      -46.63,
-      1200,
-    );
+    expect(mockRepo.savePosition).toHaveBeenCalledWith(expect.any(String), -23.55, -46.63, 1200);
   });
 
   it('usa alt_baro quando alt_geom está ausente', async () => {

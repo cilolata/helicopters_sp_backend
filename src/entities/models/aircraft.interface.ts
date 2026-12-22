@@ -19,15 +19,12 @@ export interface AircraftRaw {
 }
  
 export interface AircraftDB {
-  id?:           number | null;
-  icao_hex:      string     ;
-  first_seen?:   Date;
-  last_seen?:    Date;
+  id?:            number | null;
+  icao_hex:       string;
+  first_seen?:    Date;
+  last_seen?:     Date;
   last_callsign?: string | null;
-  last_squawk?:  string | null;
-  operator?:     string | null;
-  owner?:        string | null;
-  model?:        string | null;
+  last_squawk?:   string | null;
 }
 
 export interface PositionDB {

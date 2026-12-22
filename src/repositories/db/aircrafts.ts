@@ -43,33 +43,7 @@ export class AircraftsRepository {
     });
   }
 
-  async findForExport(dateStr: string, city = "SP") {
-    type Row = {
-      icao_hex: string;
-      last_callsign: string | null;
-      owner: string | null;
-      model: string | null;
-      operator: string | null;
-      first_seen: Date;
-      last_seen: Date;
-      lat: number | null;
-      lon: number | null;
-      altitude: number | null;
-    };
-    return prisma.$queryRaw<Row[]>`
-      SELECT a.icao_hex, a.last_callsign, a.owner, a.model, a.operator,
-             df.first_seen, df.last_seen,
-             df.last_lat AS lat, df.last_lon AS lon, df.last_alt AS altitude
-      FROM daily_flights df
-      JOIN aircraft a ON a.icao_hex = df.icao_hex
-      WHERE df.flight_date = ${dateStr}
-        AND df.city = ${city}
-      ORDER BY df.last_seen DESC
-    `;
-  }
-
   async deleteOldPositions(): Promise<number> {
-    // History is kept in daily_flights; positions are only needed for live route display.
     const result = await prisma.position.deleteMany({
       where: { captured_at: { lt: brtMidnightCutoff() } },
     });
@@ -85,7 +59,6 @@ export class AircraftsRepository {
     altitude: number | null,
     city = "SP",
   ): Promise<void> {
-    // Gap > 15 min without a sighting = aircraft left the city; create a new visit record
     const GAP_MS = 15 * 60 * 1000;
     const cutoff = new Date(now.getTime() - GAP_MS);
     const active = await prisma.dailyFlight.findFirst({
@@ -95,25 +68,11 @@ export class AircraftsRepository {
     if (active) {
       await prisma.dailyFlight.update({
         where: { id: active.id },
-        data: {
-          last_seen: now,
-          last_lat: lat,
-          last_lon: lon,
-          last_alt: altitude,
-        },
+        data: { last_seen: now, last_lat: lat, last_lon: lon, last_alt: altitude },
       });
     } else {
       await prisma.dailyFlight.create({
-        data: {
-          icao_hex,
-          flight_date,
-          city,
-          first_seen: now,
-          last_seen: now,
-          last_lat: lat,
-          last_lon: lon,
-          last_alt: altitude,
-        },
+        data: { icao_hex, flight_date, city, first_seen: now, last_seen: now, last_lat: lat, last_lon: lon, last_alt: altitude },
       });
     }
   }
@@ -122,22 +81,16 @@ export class AircraftsRepository {
     await prisma.aircraft.upsert({
       where: { icao_hex: aircraft.icao_hex },
       create: {
-        icao_hex: aircraft.icao_hex,
-        first_seen: aircraft.first_seen ?? new Date(),
-        last_seen: aircraft.last_seen ?? new Date(),
+        icao_hex:      aircraft.icao_hex,
+        first_seen:    aircraft.first_seen ?? new Date(),
+        last_seen:     aircraft.last_seen ?? new Date(),
         last_callsign: aircraft.last_callsign ?? null,
-        last_squawk: aircraft.last_squawk ?? null,
-        operator: aircraft.operator ?? null,
-        owner: aircraft.owner ?? null,
-        model: aircraft.model ?? null,
+        last_squawk:   aircraft.last_squawk ?? null,
       },
       update: {
-        last_seen: aircraft.last_seen ?? new Date(),
+        last_seen:     aircraft.last_seen ?? new Date(),
         last_callsign: aircraft.last_callsign ?? undefined,
-        last_squawk: aircraft.last_squawk ?? undefined,
-        operator: aircraft.operator ?? undefined,
-        owner: aircraft.owner ?? undefined,
-        model: aircraft.model ?? undefined,
+        last_squawk:   aircraft.last_squawk ?? undefined,
       },
     });
   }

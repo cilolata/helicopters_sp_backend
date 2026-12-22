@@ -1,6 +1,5 @@
 import { GetAircraftHistoryUseCase } from '../use-cases.ts/get-aircraft-history-use-case';
 import { GetTodayAircraftsUseCase } from '../use-cases.ts/get-today-aircrafts-use-case';
-import { GetAircraftExportUseCase } from '../use-cases.ts/get-aircraft-export-use-case';
 import { GetAircraftRouteUseCase }  from '../use-cases.ts/get-aircraft-route-use-case';
 import { GetHelicoptersUseCase }    from '../use-cases.ts/get-helicopters-use-case';
 import { IAircraftsRepository }     from '../repositories/aircrafts.repository.interface';
@@ -18,7 +17,6 @@ function makeRepo(): jest.Mocked<IAircraftsRepository> {
     saveDailyFlight:    jest.fn(),
     findToday:          jest.fn().mockResolvedValue([]),
     findByDate:         jest.fn().mockResolvedValue([]),
-    findForExport:      jest.fn().mockResolvedValue([]),
     findRoute:          jest.fn().mockResolvedValue([]),
     deleteOldPositions: jest.fn().mockResolvedValue(0),
   };
@@ -73,32 +71,6 @@ describe('GetTodayAircraftsUseCase', () => {
     repo.findToday.mockResolvedValue(data as any);
     const uc = new GetTodayAircraftsUseCase(repo);
     expect(await uc.execute()).toBe(data);
-  });
-});
-
-// ─── GetAircraftExportUseCase ────────────────────────────────────────────────
-
-describe('GetAircraftExportUseCase', () => {
-  it('delega ao repositório com date e city', async () => {
-    const repo = makeRepo();
-    const uc = new GetAircraftExportUseCase(repo);
-    await uc.execute('2025-07-15', 'SP');
-    expect(repo.findForExport).toHaveBeenCalledWith('2025-07-15', 'SP');
-  });
-
-  it('usa SP como cidade padrão', async () => {
-    const repo = makeRepo();
-    const uc = new GetAircraftExportUseCase(repo);
-    await uc.execute('2025-07-15');
-    expect(repo.findForExport).toHaveBeenCalledWith('2025-07-15', 'SP');
-  });
-
-  it('repassa o retorno do repositório', async () => {
-    const data = [{ icao_hex: 'E48832' }];
-    const repo = makeRepo();
-    repo.findForExport.mockResolvedValue(data as any);
-    const uc = new GetAircraftExportUseCase(repo);
-    expect(await uc.execute('2025-07-15')).toBe(data);
   });
 });
 

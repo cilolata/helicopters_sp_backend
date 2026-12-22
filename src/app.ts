@@ -8,7 +8,6 @@ import "./utils/cleanup";
 import { aircrafts } from "./controllers/get-helicopters";
 import { aircraftsToday } from "./controllers/get-today-aircrafts";
 import { aircraftsHistory } from "./controllers/get-aircraft-history";
-import { aircraftsExport } from "./controllers/get-aircraft-export";
 import { aircraftRoute } from "./controllers/get-aircraft-route";
 
 const app = express();
@@ -53,7 +52,6 @@ const historyLimit = rateLimit({
 app.get("/aircrafts", liveLimit, aircrafts);
 app.get("/aircrafts/today", historyLimit, aircraftsToday);
 app.get("/aircrafts/history", historyLimit, aircraftsHistory);
-app.get("/aircrafts/export", historyLimit, aircraftsExport);
 app.get("/aircrafts/:icao/route", historyLimit, aircraftRoute);
 
 export { app };
