@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+import { NextFunction, Request, Response } from 'express';
 
 // ─── mocks de factory ────────────────────────────────────────────────────────
 
@@ -36,62 +36,66 @@ function mockRes(): { status: jest.Mock; json: jest.Mock } {
   return res;
 }
 
-beforeEach(() => jest.clearAllMocks());
+let mockNext: jest.Mock;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockNext = jest.fn();
+});
 
 // ─── GET /aircrafts/history ───────────────────────────────────────────────────
 
 describe('aircraftsHistory', () => {
   it('retorna 400 quando date está ausente', async () => {
     const res = mockRes();
-    await aircraftsHistory(mockReq(), res as unknown as Response);
+    await aircraftsHistory(mockReq(), res as unknown as Response, mockNext);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith({ error: expect.any(String) });
   });
 
   it('retorna 400 para formato de data inválido', async () => {
     const res = mockRes();
-    await aircraftsHistory(mockReq({ date: '15/07/2025' }), res as unknown as Response);
+    await aircraftsHistory(mockReq({ date: '15/07/2025' }), res as unknown as Response, mockNext);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   it('retorna 400 para data com texto arbitrário', async () => {
     const res = mockRes();
-    await aircraftsHistory(mockReq({ date: 'invalid' }), res as unknown as Response);
+    await aircraftsHistory(mockReq({ date: 'invalid' }), res as unknown as Response, mockNext);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   it('retorna 200 com data válida', async () => {
     const res = mockRes();
-    await aircraftsHistory(mockReq({ date: '2025-07-15' }), res as unknown as Response);
+    await aircraftsHistory(mockReq({ date: '2025-07-15' }), res as unknown as Response, mockNext);
     expect(res.status).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith([]);
   });
 
   it('passa date e city corretos ao use case', async () => {
     const res = mockRes();
-    await aircraftsHistory(mockReq({ date: '2025-07-15', city: 'SP' }), res as unknown as Response);
+    await aircraftsHistory(mockReq({ date: '2025-07-15', city: 'SP' }), res as unknown as Response, mockNext);
     expect(mockHistoryExecute).toHaveBeenCalledWith('2025-07-15', 'SP');
   });
 
   it('usa SP como cidade padrão quando city ausente', async () => {
     const res = mockRes();
-    await aircraftsHistory(mockReq({ date: '2025-07-15' }), res as unknown as Response);
+    await aircraftsHistory(mockReq({ date: '2025-07-15' }), res as unknown as Response, mockNext);
     expect(mockHistoryExecute).toHaveBeenCalledWith('2025-07-15', 'SP');
   });
 
   it('usa SP quando city desconhecida é informada', async () => {
     const res = mockRes();
-    await aircraftsHistory(mockReq({ date: '2025-07-15', city: 'XX' }), res as unknown as Response);
+    await aircraftsHistory(mockReq({ date: '2025-07-15', city: 'XX' }), res as unknown as Response, mockNext);
     expect(mockHistoryExecute).toHaveBeenCalledWith('2025-07-15', 'SP');
   });
 
-  it('retorna 500 quando use case lança erro', async () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
+  it('delega erro ao Express quando use case lança exceção', async () => {
     mockHistoryExecute.mockRejectedValueOnce(new Error('DB offline'));
     const res = mockRes();
-    await aircraftsHistory(mockReq({ date: '2025-07-15' }), res as unknown as Response);
-    expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ error: expect.any(String) });
+    await aircraftsHistory(mockReq({ date: '2025-07-15' }), res as unknown as Response, mockNext);
+    expect(mockNext).toHaveBeenCalledWith(expect.any(Error));
+    expect(res.status).not.toHaveBeenCalled();
   });
 });
 
@@ -100,54 +104,54 @@ describe('aircraftsHistory', () => {
 describe('aircraftRoute', () => {
   it('retorna 400 para ICAO com 5 caracteres', async () => {
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: 'e4883' }), res as unknown as Response);
+    await aircraftRoute(mockReq({}, { icao: 'e4883' }), res as unknown as Response, mockNext);
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith({ error: 'ICAO inválido' });
   });
 
   it('retorna 400 para ICAO com 7 caracteres', async () => {
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: 'e488321' }), res as unknown as Response);
+    await aircraftRoute(mockReq({}, { icao: 'e488321' }), res as unknown as Response, mockNext);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   it('retorna 400 para ICAO com caracteres não-hex', async () => {
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: 'gg8832' }), res as unknown as Response);
+    await aircraftRoute(mockReq({}, { icao: 'gg8832' }), res as unknown as Response, mockNext);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   it('retorna 400 para ICAO vazio', async () => {
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: '' }), res as unknown as Response);
+    await aircraftRoute(mockReq({}, { icao: '' }), res as unknown as Response, mockNext);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   it('retorna 200 para ICAO válido minúsculo', async () => {
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: 'e48832' }), res as unknown as Response);
+    await aircraftRoute(mockReq({}, { icao: 'e48832' }), res as unknown as Response, mockNext);
     expect(res.status).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith([]);
   });
 
   it('normaliza ICAO para maiúsculo antes de passar ao use case', async () => {
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: 'e48832' }), res as unknown as Response);
+    await aircraftRoute(mockReq({}, { icao: 'e48832' }), res as unknown as Response, mockNext);
     expect(mockRouteExecute).toHaveBeenCalledWith('E48832');
   });
 
   it('aceita ICAO já maiúsculo', async () => {
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: 'E48832' }), res as unknown as Response);
+    await aircraftRoute(mockReq({}, { icao: 'E48832' }), res as unknown as Response, mockNext);
     expect(mockRouteExecute).toHaveBeenCalledWith('E48832');
   });
 
-  it('retorna 500 quando use case lança erro', async () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
+  it('delega erro ao Express quando use case lança exceção', async () => {
     mockRouteExecute.mockRejectedValueOnce(new Error('DB offline'));
     const res = mockRes();
-    await aircraftRoute(mockReq({}, { icao: 'e48832' }), res as unknown as Response);
-    expect(res.status).toHaveBeenCalledWith(500);
+    await aircraftRoute(mockReq({}, { icao: 'e48832' }), res as unknown as Response, mockNext);
+    expect(mockNext).toHaveBeenCalledWith(expect.any(Error));
+    expect(res.status).not.toHaveBeenCalled();
   });
 });
 
@@ -156,23 +160,23 @@ describe('aircraftRoute', () => {
 describe('aircraftsToday', () => {
   it('retorna 200 e chama use case com SP por padrão', async () => {
     const res = mockRes();
-    await aircraftsToday(mockReq(), res as unknown as Response);
+    await aircraftsToday(mockReq(), res as unknown as Response, mockNext);
     expect(mockTodayExecute).toHaveBeenCalledWith('SP');
     expect(res.json).toHaveBeenCalledWith([]);
   });
 
   it('ignora city desconhecida e usa SP', async () => {
     const res = mockRes();
-    await aircraftsToday(mockReq({ city: 'BH' }), res as unknown as Response);
+    await aircraftsToday(mockReq({ city: 'BH' }), res as unknown as Response, mockNext);
     expect(mockTodayExecute).toHaveBeenCalledWith('SP');
   });
 
-  it('retorna 500 quando use case lança erro', async () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
+  it('delega erro ao Express quando use case lança exceção', async () => {
     mockTodayExecute.mockRejectedValueOnce(new Error('timeout'));
     const res = mockRes();
-    await aircraftsToday(mockReq(), res as unknown as Response);
-    expect(res.status).toHaveBeenCalledWith(500);
+    await aircraftsToday(mockReq(), res as unknown as Response, mockNext);
+    expect(mockNext).toHaveBeenCalledWith(expect.any(Error));
+    expect(res.status).not.toHaveBeenCalled();
   });
 });
 
@@ -181,16 +185,16 @@ describe('aircraftsToday', () => {
 describe('aircrafts (live cache)', () => {
   it('retorna 200 com array de aeronaves', async () => {
     const res = mockRes();
-    await aircrafts(mockReq(), res as unknown as Response);
+    await aircrafts(mockReq(), res as unknown as Response, mockNext);
     expect(res.json).toHaveBeenCalledWith([]);
   });
 
-  it('retorna 500 quando use case lança erro', async () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
+  it('delega erro ao Express quando use case lança exceção', async () => {
     const { makeGetHelicoptersUseCase } = require('../use-cases.ts/factory/make-save-helicopters');
     makeGetHelicoptersUseCase.mockReturnValueOnce({ execute: jest.fn().mockImplementation(() => { throw new Error('cache error'); }) });
     const res = mockRes();
-    await aircrafts(mockReq(), res as unknown as Response);
-    expect(res.status).toHaveBeenCalledWith(500);
+    await aircrafts(mockReq(), res as unknown as Response, mockNext);
+    expect(mockNext).toHaveBeenCalledWith(expect.any(Error));
+    expect(res.status).not.toHaveBeenCalled();
   });
 });
