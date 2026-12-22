@@ -1,2 +1,0 @@
-// Export endpoint removed.
-export {};

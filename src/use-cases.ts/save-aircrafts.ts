@@ -7,9 +7,9 @@ import { updateCache, LiveAircraft } from "../lib/aircraft-cache";
 import { brtDateString } from "../utils/brt";
 import { env } from "../env";
 
-function toAlt(v: number | string | null | undefined): number | null {
-  if (v == null || v === "ground") return null;
-  return typeof v === "number" ? v : null;
+function parseAltitude(raw: number | string | null | undefined): number | null {
+  if (raw == null || raw === "ground") return null;
+  return typeof raw === "number" ? raw : null;
 }
 
 function normalizeCallsign(flight: string): string {
@@ -69,7 +69,7 @@ export class SaveAircraftUseCase {
 
       const inSPCity = this.isInBounds(ac, SaveAircraftUseCase.SP_CITY_BOUNDS);
       const icao = ac.hex.toUpperCase().padStart(6, "0");
-      const alt = toAlt(ac.alt_geom) ?? toAlt(ac.alt_baro) ?? null;
+      const alt = parseAltitude(ac.alt_geom) ?? parseAltitude(ac.alt_baro) ?? null;
 
       live.push({
         icao_hex:     icao,

@@ -1,7 +1,9 @@
-import { getCache } from "../lib/aircraft-cache";
+import { LiveAircraft } from "../lib/aircraft-cache";
 
 export class GetHelicoptersUseCase {
+  constructor(private readonly getCacheFn: () => LiveAircraft[]) {}
+
   execute() {
-    return getCache();
+    return this.getCacheFn();
   }
 }

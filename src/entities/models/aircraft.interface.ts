@@ -27,23 +27,6 @@ export interface AircraftDB {
   last_squawk?:   string | null;
 }
 
-export interface PositionDB {
-  id?:          number | null;
-  icao_hex:     string;
-  captured_at?: Date;
-  callsign?:    string | null;
-  squawk?:      string | null;
-  altitude?:    number | null;
-  ground_speed?: number | null;
-  track?:       number | null;
-  vert_rate?:   number | null;
-  lat?:         number | null;
-  lon?:         number | null;
-  rssi?:        number | null;
-  messages?:    number | null;
-  on_ground?:   number | null;
-}
-
 export interface Dump1090Response {
   aircraft?: AircraftRaw[]; // dump1090
   ac?:       AircraftRaw[]; // adsb.fi

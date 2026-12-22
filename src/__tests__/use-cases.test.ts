@@ -98,7 +98,7 @@ describe('GetAircraftRouteUseCase', () => {
 
 describe('GetHelicoptersUseCase', () => {
   it('retorna o conteúdo do cache em memória', () => {
-    const uc = new GetHelicoptersUseCase();
+    const uc = new GetHelicoptersUseCase(getCache as jest.Mock);
     uc.execute();
     expect(getCache).toHaveBeenCalled();
   });
@@ -106,7 +106,7 @@ describe('GetHelicoptersUseCase', () => {
   it('repassa o array retornado por getCache', () => {
     const mockData = [{ icao_hex: 'E48832', callsign: 'PPAIS' }];
     (getCache as jest.Mock).mockReturnValue(mockData);
-    const uc = new GetHelicoptersUseCase();
+    const uc = new GetHelicoptersUseCase(getCache as jest.Mock);
     expect(uc.execute()).toBe(mockData);
   });
 });
