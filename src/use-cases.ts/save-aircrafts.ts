@@ -5,6 +5,7 @@ import {
 } from "../entities/models/aircraft.interface";
 import { updateCache, LiveAircraft } from "../lib/aircraft-cache";
 import { brtDateString } from "../utils/brt";
+import { env } from "../env";
 
 function toAlt(v: number | string | null | undefined): number | null {
   if (v == null || v === "ground") return null;
@@ -33,12 +34,7 @@ export class SaveAircraftUseCase {
     minLat: -24.01, maxLat: -23.356, minLon: -46.826, maxLon: -46.365,
   };
 
-  private static readonly BLOCKED_CALLSIGNS = new Set(
-    (process.env.BLOCKED_CALLSIGNS ?? "")
-      .split(",")
-      .map((s) => s.trim().replace(/-/g, "").toUpperCase())
-      .filter(Boolean),
-  );
+  private static readonly BLOCKED_CALLSIGNS = env.blockedCallsigns;
 
   private isInBounds(ac: AircraftRaw, bounds: typeof SaveAircraftUseCase.BR_BOUNDS): boolean {
     return (

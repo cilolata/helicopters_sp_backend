@@ -1,4 +1,4 @@
-import express from "express";
+import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -33,9 +33,15 @@ app.use(
   }),
 );
 
-app.use(cors({ origin: env.corsOrigin }));
+app.use(cors({ origin: env.corsOrigin || false, methods: ["GET"], allowedHeaders: ["Content-Type"] }));
 app.use(express.json({ limit: "10kb" }));
 
+const globalLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 const liveLimit = rateLimit({
   windowMs: 10_000,
   limit: 10,
@@ -49,9 +55,17 @@ const historyLimit = rateLimit({
   legacyHeaders: false,
 });
 
+app.use(globalLimit);
+
 app.get("/aircrafts", liveLimit, aircrafts);
 app.get("/aircrafts/today", historyLimit, aircraftsToday);
 app.get("/aircrafts/history", historyLimit, aircraftsHistory);
 app.get("/aircrafts/:icao/route", historyLimit, aircraftRoute);
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  console.error("[unhandled]", err);
+  res.status(500).json({ error: "Erro interno do servidor" });
+});
 
 export { app };

@@ -124,7 +124,7 @@ async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
     if (err?.name === 'AbortError') {
       console.error(`❌ ${label}: timeout após ${FETCH_TIMEOUT_MS / 1000}s`);
     } else {
-      console.error(`❌ ${label}:`, err?.cause ?? err?.message ?? err);
+      console.error(`❌ ${label}:`, err?.message ?? String(err));
     }
 
     // exponential backoff on consecutive network errors
