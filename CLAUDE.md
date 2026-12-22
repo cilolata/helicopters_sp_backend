@@ -23,7 +23,7 @@ Express + TypeScript backend. Polls up to three live flight data sources in para
 ### Data flow
 
 1. `src/utils/scheduler.ts` runs `SaveAircraftUseCase` on startup and every `POLL_INTERVAL_MS` (default 30s), with a skip-if-running guard and 25s fetch timeout.
-2. All configured sources (`DUMP1090_HOST`, `DUMP1090_HOST_2`, `DUMP1090_HOST_3`) are fetched in parallel. Results are merged by `mergeAircraft()` — when the same ICAO hex appears in multiple sources, the entry with more ADS-B messages wins.
+2. `DUMP1090_HOST` is the **primary** source; `DUMP1090_HOST_2` and `DUMP1090_HOST_3` are backups. The primary is fetched first. Backups are only activated (in parallel, then merged by `mergeAircraft()`) when the primary returns zero results — e.g. when it is rate-limited, offline, or in backoff. `mergeAircraft()` deduplicates by ICAO hex (lowercase) and keeps the entry with more ADS-B messages.
 3. `scheduler.ts` normalizes each source's response before merging:
    - **FR24 format** (`{ data: [...] }`) — detected via `Array.isArray(data.data)`, converted by `normalizeFR24()`. Uses `reg` (aircraft registration) as `flight` so ANAC registry matching works. Units already in ft/kt/ft-per-min.
    - **dump1090 / adsb.fi format** (`{ aircraft: [...] }` or `{ ac: [...] }`) — passed through as-is.
@@ -32,11 +32,12 @@ Express + TypeScript backend. Polls up to three live flight data sources in para
    - Discards aircraft that are on ground, missing hex/lat/lon, or with fewer than 1 ADS-B message.
    - **Classification**: looks up normalized callsign (uppercased, hyphens stripped) in `helicopterRegistry` (ANAC registry). Only aircraft whose registration matches a registry entry, or with ADS-B category `A7`, are kept.
    - Police aircraft and entries in `BLOCKED_CALLSIGNS` are silently dropped.
-   - **Geographic filter (two levels)**:
-     - `BR_BOUNDS` (lat −33.75…5.27, lon −73.99…−28.85) — aircraft outside Brazil are discarded; they never reach the live cache.
-     - `SP_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — only São Paulo aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel).
-   - All aircraft that pass the Brazil filter are added to the in-memory live cache (`src/lib/aircraft-cache.ts`), regardless of SP bounds. `GET /aircrafts` then filters the cache by `city === 'SP'` before returning (see `get-helicopters-use-case.ts`).
-5. `src/utils/cleanup.ts` deletes positions older than the current BRT day at UTC 03:00 (BRT midnight) via a self-rescheduling `setTimeout`.
+   - **Geographic filter (three levels)**:
+     - `BR_BOUNDS` (lat −33.75…5.27, lon −73.99…−28.85) — aircraft outside Brazil are discarded entirely.
+     - `SP_STATE_BOUNDS` (lat −25.32…−19.78, lon −53.11…−44.16) — aircraft outside the state of São Paulo are discarded; they never reach the cache.
+     - `SP_CITY_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — only São Paulo municipality aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel) and tagged `city='SP'`.
+   - Aircraft that pass BR + SP_STATE but fail SP_CITY are saved to positions only (no `daily_flight`) and cached with `city='SP_STATE'`. `GET /aircrafts` filters the cache to `city === 'SP'` before returning (see `get-helicopters-use-case.ts`).
+5. `src/utils/cleanup.ts` runs nightly at BRT midnight (UTC 03:00) via a self-rescheduling `setTimeout`. Each run deletes: (a) positions older than the current BRT day, and (b) `daily_flights` records whose `flight_date` falls before the first day of the current BRT month. History is therefore limited to the current calendar month.
 
 ### ANAC registry
 
@@ -49,7 +50,6 @@ Loaded at startup from the `anac_registry` table in the database. Maps normalize
 | `GET /aircrafts` | 10 req/10s | Live helicopters (in-memory cache) — returns only aircraft with `city='SP'` (São Paulo municipality) |
 | `GET /aircrafts/today` | 30 req/60s | All aircraft seen today (BRT day) |
 | `GET /aircrafts/history?date=YYYY-MM-DD` | 30 req/60s | Aircraft seen on a given BRT day |
-| `GET /aircrafts/export?date=YYYY-MM-DD` | 30 req/60s | Same as history with last known position |
 | `GET /aircrafts/:icao/route` | 30 req/60s | Position trail since BRT midnight |
 
 All routes use `express-rate-limit`. The app sets `trust proxy 1` for the Render reverse proxy.
@@ -59,7 +59,7 @@ All routes use `express-rate-limit`. The app sets `trust proxy 1` for the Render
 Schema in `prisma/schema.prisma`. Key models:
 - **`aircraft`** — one row per ICAO hex. PK: `icao_hex`. Index on `last_seen DESC`.
 - **`positions`** — append-only position trail. Cleaned nightly (older than current BRT day).
-- **`daily_flights`** — one row per aircraft per BRT day per city. Gap > 15 min creates a new record. Used for history/export queries.
+- **`daily_flights`** — one row per aircraft per BRT day per city. Gap > 15 min creates a new record. Cleaned nightly — records from previous months are deleted. Used for history queries.
 - **`anac_registry`** — ANAC helicopter registry. Loaded once at startup.
 
 All timezone math: BRT = UTC−3. BRT midnight = UTC 03:00.
@@ -83,9 +83,9 @@ src/
     aircraft-cache.ts            # In-memory LiveAircraft[] (updateCache / getCache)
     helicopter-registry.ts       # Loads ANAC registry from DB at startup
   utils/
-    scheduler.ts                 # Polling loop + response normalizers (normalizeFR24, normalizeResponse — exported)
+    scheduler.ts                 # Polling loop + response normalizers (normalizeFR24, normalizeResponse, mergeAircraft — exported)
     cleanup.ts                   # Nightly position cleanup
-    brt.ts                       # BRT timezone helpers (brtDateString, brtMidnightCutoff)
+    brt.ts                       # BRT timezone helpers (brtDateString, brtMidnightCutoff, brtMonthStart)
   __tests__/
     save-aircrafts.test.ts       # SaveAircraftUseCase unit tests (mocks repo + registry)
     scheduler-normalizers.test.ts # normalizeFR24 + normalizeResponse unit tests

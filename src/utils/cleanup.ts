@@ -5,10 +5,14 @@ const repo = new AircraftsRepository();
 
 async function runCleanup() {
   try {
-    const deleted = await repo.deleteOldPositions();
-    console.log(`[cleanup] ${deleted} posições antigas removidas`);
+    const [deletedPos, deletedFlights] = await Promise.all([
+      repo.deleteOldPositions(),
+      repo.deleteOldDailyFlights(),
+    ]);
+    console.log(`[cleanup] ${deletedPos} posições antigas removidas`);
+    console.log(`[cleanup] ${deletedFlights} voos de meses anteriores removidos`);
   } catch (err) {
-    console.error('[cleanup] Erro ao limpar posições:', err);
+    console.error('[cleanup] Erro ao limpar dados:', err);
   }
   setTimeout(runCleanup, msUntilNextBRTMidnight());
 }

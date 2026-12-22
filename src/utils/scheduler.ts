@@ -199,4 +199,4 @@ init().catch(err => {
 });
 
 // exported for unit tests only — not part of the public API
-export { fetchSource, sourceDisabled, sourceBackoffUntil, sourceNetErrCount, sourceWasHealthy };
+export { fetchSource, mergeAircraft, sourceDisabled, sourceBackoffUntil, sourceNetErrCount, sourceWasHealthy };

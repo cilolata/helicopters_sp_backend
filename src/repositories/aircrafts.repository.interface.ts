@@ -16,4 +16,5 @@ export interface IAircraftsRepository {
   ): Promise<void>;
   saveAircraft(aircraft: AircraftDB): Promise<void>;
   deleteOldPositions(): Promise<number>;
+  deleteOldDailyFlights(): Promise<number>;
 }

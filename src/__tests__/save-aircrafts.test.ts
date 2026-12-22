@@ -2,6 +2,7 @@ import { SaveAircraftUseCase } from '../use-cases.ts/save-aircrafts';
 import { IAircraftsRepository } from '../repositories/aircrafts.repository.interface';
 import { Dump1090Response } from '../entities/models/aircraft.interface';
 import { getCache } from '../lib/aircraft-cache';
+import { env } from '../env';
 
 const testRegistry = new Set(['PPAIS', 'PPDUM', 'PRAEL']);
 
@@ -12,7 +13,8 @@ const mockRepo: IAircraftsRepository = {
   findToday:          jest.fn().mockResolvedValue([]),
   findByDate:         jest.fn().mockResolvedValue([]),
   findRoute:          jest.fn().mockResolvedValue([]),
-  deleteOldPositions: jest.fn().mockResolvedValue(0),
+  deleteOldPositions:    jest.fn().mockResolvedValue(0),
+  deleteOldDailyFlights: jest.fn().mockResolvedValue(0),
 };
 
 const validHelicopter = {
@@ -150,6 +152,66 @@ describe('SaveAircraftUseCase — filtragem de helicópteros', () => {
   it('rejeita dados FR24 com on_ground=true', async () => {
     const response: Dump1090Response = { ac: [{ ...validHelicopter, on_ground: true }] };
     await useCase.execute(response);
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+  });
+});
+
+describe('SaveAircraftUseCase — BLOCKED_CALLSIGNS', () => {
+  let useCase: SaveAircraftUseCase;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    env.blockedCallsigns.add('PPAIS');
+    useCase = new SaveAircraftUseCase(mockRepo, testRegistry);
+  });
+
+  afterEach(() => {
+    env.blockedCallsigns.delete('PPAIS');
+  });
+
+  it('descarta aeronave cujo callsign normalizado está na lista de bloqueio', async () => {
+    await useCase.execute(makeResponse({ flight: 'PP-AIS' }));
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+  });
+
+  it('descarta mesmo com casing diferente (pp-ais → PPAIS)', async () => {
+    await useCase.execute(makeResponse({ flight: 'pp-ais' }));
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+  });
+
+  it('aceita aeronave com callsign diferente (não bloqueada)', async () => {
+    await useCase.execute(makeResponse({ flight: 'PP-DUM' }));
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SaveAircraftUseCase — categoria ADS-B A7', () => {
+  let useCase: SaveAircraftUseCase;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useCase = new SaveAircraftUseCase(mockRepo, testRegistry);
+  });
+
+  it('aceita aeronave A7 cuja matrícula não está no registro ANAC', async () => {
+    await useCase.execute(makeResponse({ flight: 'NAOCONHECIDO', category: 'A7' }));
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('aceita aeronave A7 sem callsign', async () => {
+    await useCase.execute(makeResponse({ flight: '', category: 'A7' }));
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('descarta aeronave A7 cujo callsign está na lista de bloqueio', async () => {
+    env.blockedCallsigns.add('NAOCONHECIDO');
+    await useCase.execute(makeResponse({ flight: 'NAOCONHECIDO', category: 'A7' }));
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    env.blockedCallsigns.delete('NAOCONHECIDO');
+  });
+
+  it('rejeita aeronave categoria não-A7 sem matrícula ANAC', async () => {
+    await useCase.execute(makeResponse({ flight: 'NAOCONHECIDO', category: 'A1' }));
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
 });

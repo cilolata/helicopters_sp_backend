@@ -11,6 +11,10 @@ export function brtMidnightCutoff(now: Date = new Date()): Date {
   return cutoff;
 }
 
+export function brtMonthStart(date: Date = new Date()): string {
+  return new Date(date.getTime() - BRT_OFFSET_MS).toISOString().slice(0, 7) + '-01';
+}
+
 export function msUntilNextBRTMidnight(): number {
   const now = new Date();
   const next = new Date(now);

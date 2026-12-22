@@ -1,6 +1,6 @@
 import { AircraftDB } from "../../entities/models/aircraft.interface";
 import prisma from "../../config/database";
-import { brtDateString, brtMidnightCutoff } from "../../utils/brt";
+import { brtDateString, brtMidnightCutoff, brtMonthStart } from "../../utils/brt";
 
 export class AircraftsRepository {
   async findToday(city = "SP") {
@@ -46,6 +46,13 @@ export class AircraftsRepository {
   async deleteOldPositions(): Promise<number> {
     const result = await prisma.position.deleteMany({
       where: { captured_at: { lt: brtMidnightCutoff() } },
+    });
+    return result.count;
+  }
+
+  async deleteOldDailyFlights(): Promise<number> {
+    const result = await prisma.dailyFlight.deleteMany({
+      where: { flight_date: { lt: brtMonthStart() } },
     });
     return result.count;
   }

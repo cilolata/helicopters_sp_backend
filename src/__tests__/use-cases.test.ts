@@ -18,7 +18,8 @@ function makeRepo(): jest.Mocked<IAircraftsRepository> {
     findToday:          jest.fn().mockResolvedValue([]),
     findByDate:         jest.fn().mockResolvedValue([]),
     findRoute:          jest.fn().mockResolvedValue([]),
-    deleteOldPositions: jest.fn().mockResolvedValue(0),
+    deleteOldPositions:    jest.fn().mockResolvedValue(0),
+    deleteOldDailyFlights: jest.fn().mockResolvedValue(0),
   };
 }
 

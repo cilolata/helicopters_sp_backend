@@ -1,4 +1,4 @@
-import { normalizeFR24, normalizeResponse } from '../utils/scheduler';
+import { normalizeFR24, normalizeResponse, mergeAircraft } from '../utils/scheduler';
 
 const validFR24Entry = {
   fr24_id:  '321a0cc3',
@@ -136,5 +136,50 @@ describe('normalizeResponse — detecção de formato', () => {
 
   it('trata FR24 data array vazio', () => {
     expect(normalizeResponse({ data: [] })).toHaveLength(0);
+  });
+});
+
+// ─── mergeAircraft ──────────────────────────────────────────────────────────
+
+const ac = (hex: string, messages: number) => ({
+  hex, messages, lat: -23.5, lon: -46.6, flight: null, alt_baro: null,
+  on_ground: false, gs: null, track: null, vert_rate: null, squawk: null, category: null,
+});
+
+describe('mergeAircraft', () => {
+  it('retorna todas as aeronaves quando hexes são distintos', () => {
+    const result = mergeAircraft([[ac('aaa', 3), ac('bbb', 2)]]);
+    expect(result).toHaveLength(2);
+  });
+
+  it('deduplica por hex e mantém a entrada com mais mensagens', () => {
+    const result = mergeAircraft([[ac('aaa', 2)], [ac('aaa', 5)]]);
+    expect(result).toHaveLength(1);
+    expect(result[0].messages).toBe(5);
+  });
+
+  it('mantém a primeira entrada quando mensagens são iguais', () => {
+    const first  = { ...ac('aaa', 3), lat: -23.5 };
+    const second = { ...ac('aaa', 3), lat: -99.0 };
+    const result = mergeAircraft([[first], [second]]);
+    expect(result[0].lat).toBe(-23.5);
+  });
+
+  it('compara hex sem distinção de maiúsculas/minúsculas', () => {
+    const result = mergeAircraft([[ac('E48832', 1)], [ac('e48832', 10)]]);
+    expect(result).toHaveLength(1);
+    expect(result[0].messages).toBe(10);
+  });
+
+  it('ignora entradas sem hex', () => {
+    const noHex = { ...ac('', 5), hex: '' };
+    const result = mergeAircraft([[noHex, ac('bbb', 1)]]);
+    expect(result).toHaveLength(1);
+    expect(result[0].hex).toBe('bbb');
+  });
+
+  it('retorna vazio para listas vazias', () => {
+    expect(mergeAircraft([[]])).toHaveLength(0);
+    expect(mergeAircraft([])).toHaveLength(0);
   });
 });

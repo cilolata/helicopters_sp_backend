@@ -12,16 +12,17 @@ jest.mock('../config/database', () => ({
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     dailyFlight: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      create:    jest.fn().mockResolvedValue({}),
-      update:    jest.fn().mockResolvedValue({}),
+      findFirst:  jest.fn().mockResolvedValue(null),
+      create:     jest.fn().mockResolvedValue({}),
+      update:     jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
   },
 }));
 
 import prisma from '../config/database';
 import { AircraftsRepository } from '../repositories/db/aircrafts';
-import { brtDateString, brtMidnightCutoff, msUntilNextBRTMidnight } from '../utils/brt';
+import { brtDateString, brtMidnightCutoff, brtMonthStart, msUntilNextBRTMidnight } from '../utils/brt';
 
 const queryRaw      = prisma.$queryRaw        as jest.Mock;
 const positionFindMany = prisma.position.findMany as jest.Mock;
@@ -171,5 +172,98 @@ describe('AircraftsRepository — findRoute', () => {
     await repo.findRoute('E48832');
     const { where } = positionFindMany.mock.calls[0][0];
     expect(where.icao_hex).toBe('E48832');
+  });
+});
+
+// ─── AircraftsRepository — saveDailyFlight ──────────────────────────────────
+
+describe('AircraftsRepository — saveDailyFlight', () => {
+  const dailyFlightFindFirst = (prisma.dailyFlight as any).findFirst as jest.Mock;
+  const dailyFlightCreate    = (prisma.dailyFlight as any).create    as jest.Mock;
+  const dailyFlightUpdate    = (prisma.dailyFlight as any).update    as jest.Mock;
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('cria novo registro quando não há voo ativo (findFirst retorna null)', async () => {
+    dailyFlightFindFirst.mockResolvedValueOnce(null);
+    const repo = new AircraftsRepository();
+    await repo.saveDailyFlight('E48832', '2025-07-07', new Date(), -23.55, -46.63, 800, 'SP');
+    expect(dailyFlightCreate).toHaveBeenCalledTimes(1);
+    expect(dailyFlightUpdate).not.toHaveBeenCalled();
+  });
+
+  it('atualiza registro existente quando voo ativo encontrado (gap < 15 min)', async () => {
+    const existing = { id: 42, icao_hex: 'E48832', flight_date: '2025-07-07' };
+    dailyFlightFindFirst.mockResolvedValueOnce(existing);
+    const repo = new AircraftsRepository();
+    await repo.saveDailyFlight('E48832', '2025-07-07', new Date(), -23.55, -46.63, 800, 'SP');
+    expect(dailyFlightUpdate).toHaveBeenCalledTimes(1);
+    expect(dailyFlightUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 42 } }));
+    expect(dailyFlightCreate).not.toHaveBeenCalled();
+  });
+
+  it('usa janela exata de 15 minutos para buscar voo ativo', async () => {
+    const now = new Date('2025-07-07T12:00:00Z');
+    dailyFlightFindFirst.mockResolvedValueOnce(null);
+    const repo = new AircraftsRepository();
+    await repo.saveDailyFlight('E48832', '2025-07-07', now, -23.55, -46.63, 800, 'SP');
+    const { where } = dailyFlightFindFirst.mock.calls[0][0];
+    const gapMs = now.getTime() - (where.last_seen.gte as Date).getTime();
+    expect(gapMs).toBe(15 * 60 * 1000);
+  });
+
+  it('cria registro com city SP por padrão', async () => {
+    dailyFlightFindFirst.mockResolvedValueOnce(null);
+    const repo = new AircraftsRepository();
+    await repo.saveDailyFlight('E48832', '2025-07-07', new Date(), -23.55, -46.63, 800);
+    const { data } = dailyFlightCreate.mock.calls[0][0];
+    expect(data.city).toBe('SP');
+  });
+});
+
+// ─── brtMonthStart ───────────────────────────────────────────────────────────
+
+describe('brtMonthStart — primeiro dia do mês BRT', () => {
+  it('retorna YYYY-MM-01 do mês BRT corrente', () => {
+    // 2025-07-07T04:00Z = 2025-07-07T01:00 BRT → mês BRT = julho → 2025-07-01
+    expect(brtMonthStart(new Date('2025-07-07T04:00:00Z'))).toBe('2025-07-01');
+  });
+
+  it('antes das 03:00 UTC usa o mês do dia BRT anterior', () => {
+    // 2025-08-01T02:00Z = 2025-07-31T23:00 BRT → mês BRT = julho → 2025-07-01
+    expect(brtMonthStart(new Date('2025-08-01T02:00:00Z'))).toBe('2025-07-01');
+  });
+
+  it('após virada de mês BRT usa o mês novo', () => {
+    // 2025-08-01T04:00Z = 2025-08-01T01:00 BRT → mês BRT = agosto → 2025-08-01
+    expect(brtMonthStart(new Date('2025-08-01T04:00:00Z'))).toBe('2025-08-01');
+  });
+
+  it('trata virada de ano corretamente', () => {
+    // 2026-01-01T02:00Z = 2025-12-31T23:00 BRT → mês BRT = dezembro → 2025-12-01
+    expect(brtMonthStart(new Date('2026-01-01T02:00:00Z'))).toBe('2025-12-01');
+  });
+});
+
+// ─── AircraftsRepository — deleteOldDailyFlights ─────────────────────────────
+
+describe('AircraftsRepository — deleteOldDailyFlights', () => {
+  const dailyFlightDeleteMany = (prisma.dailyFlight as any).deleteMany as jest.Mock;
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('chama dailyFlight.deleteMany com flight_date lt mês atual', async () => {
+    const repo = new AircraftsRepository();
+    await repo.deleteOldDailyFlights();
+    expect(dailyFlightDeleteMany).toHaveBeenCalledTimes(1);
+    const { where } = dailyFlightDeleteMany.mock.calls[0][0];
+    expect(where.flight_date.lt).toMatch(/^\d{4}-\d{2}-01$/);
+  });
+
+  it('retorna o count do deleteMany', async () => {
+    dailyFlightDeleteMany.mockResolvedValueOnce({ count: 42 });
+    const repo = new AircraftsRepository();
+    const count = await repo.deleteOldDailyFlights();
+    expect(count).toBe(42);
   });
 });
