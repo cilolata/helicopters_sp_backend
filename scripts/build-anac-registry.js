@@ -36,16 +36,6 @@ function splitCsv(line) {
   return cols;
 }
 
-function extractOwner(str) {
-  if (!str) return null;
-  try {
-    const list = JSON.parse(str);
-    if (!Array.isArray(list) || list.length === 0) return null;
-    return list
-      .filter(p => p.NOME)
-      .sort((a, b) => parseFloat(b.PERCENTUAL || 0) - parseFloat(a.PERCENTUAL || 0))[0]?.NOME ?? null;
-  } catch { return null; }
-}
 
 async function main() {
   const prisma = new PrismaClient();
@@ -55,7 +45,7 @@ async function main() {
 
     const rows = [];
     let lineNo = 0;
-    let marcasIdx = -1, proprietariosIdx = -1, modeloIdx = -1, clsIdx = -1;
+    let marcasIdx = -1, clsIdx = -1;
 
     for await (const raw of rl) {
       const line = raw.trimEnd();
@@ -64,11 +54,9 @@ async function main() {
       if (lineNo === 1) continue;
 
       if (lineNo === 2) {
-        const cols      = line.split(';').map(c => c.replace(/"/g, '').trim().toUpperCase());
-        marcasIdx        = cols.indexOf('MARCAS');
-        proprietariosIdx = cols.indexOf('PROPRIETARIOS');
-        modeloIdx        = cols.indexOf('DS_MODELO');
-        clsIdx           = cols.indexOf('TP_POUSO');
+        const cols = line.split(';').map(c => c.replace(/"/g, '').trim().toUpperCase());
+        marcasIdx  = cols.indexOf('MARCAS');
+        clsIdx     = cols.indexOf('TP_POUSO');
         if (marcasIdx === -1 || clsIdx === -1) {
           console.error('Colunas não encontradas:', cols.join(', '));
           process.exit(1);
@@ -83,12 +71,7 @@ async function main() {
       const cls   = cols[clsIdx]?.trim().toUpperCase();
 
       if (marca && cls === 'HELICOPTERO') {
-        rows.push({
-          registration: marca,
-          owner: proprietariosIdx >= 0 ? extractOwner(cols[proprietariosIdx]) : null,
-          model: modeloIdx >= 0        ? cols[modeloIdx]?.trim() || null       : null,
-          operator: null,
-        });
+        rows.push({ registration: marca });
       }
     }
 
@@ -98,7 +81,7 @@ async function main() {
     for (const row of rows) {
       await prisma.anacRegistry.upsert({
         where:  { registration: row.registration },
-        update: { owner: row.owner, model: row.model, operator: row.operator },
+        update: {},
         create: row,
       });
       upserted++;

@@ -19,26 +19,6 @@ if (!jsonPath || !existsSync(jsonPath)) {
   process.exit(1);
 }
 
-// A ANAC usa /\"\" como escape de aspas dentro de strings JSON
-function parseAnacJson(str) {
-  if (!str) return [];
-  try {
-    return JSON.parse(str.replace(/\/\"\"/g, '"'));
-  } catch { return []; }
-}
-
-function extractOwner(str) {
-  const list = parseAnacJson(str);
-  return list
-    .filter(p => p.NOME && p.NOME !== 'Indisponível')
-    .sort((a, b) => parseFloat(b.PERCENTUAL || 0) - parseFloat(a.PERCENTUAL || 0))[0]?.NOME ?? null;
-}
-
-function extractOperator(str) {
-  const list = parseAnacJson(str);
-  return list.find(p => p.NOME && p.NOME !== 'Indisponível')?.NOME ?? null;
-}
-
 async function main() {
   // Remove BOM se presente
   const raw  = readFileSync(jsonPath, 'utf-8').replace(/^﻿/, '');
@@ -54,19 +34,10 @@ async function main() {
 
   const rows = arr
     .filter(r => r.TPPOUSO === 'HELICOPTERO')
-    .map(r => ({
-      registration: r.MARCA?.trim().toUpperCase(),
-      owner:        extractOwner(r.PROPRIETARIOSJSON),
-      model:        r.DSMODELO?.trim() || null,
-      operator:     extractOperator(r.OPERADORESJSON),
-    }))
+    .map(r => ({ registration: r.MARCA?.trim().toUpperCase() }))
     .filter(r => r.registration);
 
-  const comOwner = rows.filter(r => r.owner).length;
-  const comOp    = rows.filter(r => r.operator).length;
   console.log(`Helicópteros encontrados: ${rows.length}`);
-  console.log(`  Com proprietário: ${comOwner}`);
-  console.log(`  Com operador:     ${comOp}`);
 
   const prisma = new PrismaClient();
   let upserted = 0;
@@ -74,7 +45,7 @@ async function main() {
     for (const row of rows) {
       await prisma.anacRegistry.upsert({
         where:  { registration: row.registration },
-        update: { owner: row.owner, model: row.model, operator: row.operator },
+        update: {},
         create: row,
       });
       upserted++;

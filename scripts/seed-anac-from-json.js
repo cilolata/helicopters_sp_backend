@@ -22,12 +22,7 @@ async function main() {
   const entries  = Object.entries(raw);
   const prisma   = new PrismaClient();
 
-  const rows = entries.map(([registration, data]) => ({
-    registration,
-    owner:    data.owner    ?? null,
-    model:    data.model    ?? null,
-    operator: data.operator ?? null,
-  }));
+  const rows = entries.map(([registration]) => ({ registration }));
 
   console.log(`${rows.length} registros encontrados — inserindo em batch...`);
 
