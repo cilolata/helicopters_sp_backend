@@ -9,6 +9,7 @@ import { aircrafts } from "./controllers/get-helicopters";
 import { aircraftsToday } from "./controllers/get-today-aircrafts";
 import { aircraftsHistory } from "./controllers/get-aircraft-history";
 import { aircraftRoute } from "./controllers/get-aircraft-route";
+import { noiseDistricts } from "./controllers/get-noise-districts";
 
 const app = express();
 
@@ -60,6 +61,7 @@ app.use(globalLimit);
 app.get("/aircrafts", liveLimit, aircrafts);
 app.get("/aircrafts/today", historyLimit, aircraftsToday);
 app.get("/aircrafts/history", historyLimit, aircraftsHistory);
+app.get("/aircrafts/noise/districts", historyLimit, noiseDistricts);
 app.get("/aircrafts/:icao/route", historyLimit, aircraftRoute);
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars

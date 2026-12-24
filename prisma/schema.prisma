@@ -54,3 +54,18 @@ model DailyFlight {
   @@map("daily_flights")
 }
 
+model NoiseDailyDistrict {
+  flight_date   String   @db.VarChar(10)
+  district_code String   @db.VarChar(16)
+  district_name String
+  sec60         Int      @default(0)
+  sec70         Int      @default(0)
+  sec80         Int      @default(0)
+  person_sec70  Float    @default(0)
+  updated_at    DateTime @updatedAt
+
+  @@id([flight_date, district_code])
+  @@index([flight_date])
+  @@map("noise_daily_districts")
+}
+

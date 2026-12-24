@@ -1,4 +1,5 @@
 import { IAircraftsRepository } from "../repositories/aircrafts.repository.interface";
+import { INoiseDistrictsRepository } from "../repositories/noise-districts.repository.interface";
 import {
   AircraftRaw,
   Dump1090Response,
@@ -6,6 +7,7 @@ import {
 import { updateCache, LiveAircraft } from "../lib/aircraft-cache";
 import { brtDateString } from "../utils/brt";
 import { env } from "../env";
+import { computeDistrictExposure, getDistricts } from "../lib/sector-grid";
 
 function parseAltitude(raw: number | string | null | undefined): number | null {
   if (raw == null || raw === "ground") return null;
@@ -20,6 +22,7 @@ export class SaveAircraftUseCase {
   constructor(
     private repository: IAircraftsRepository,
     private registry: Set<string>,
+    private noiseRepo?: INoiseDistrictsRepository,
   ) {}
 
   private static readonly BR_BOUNDS = {
@@ -51,6 +54,8 @@ export class SaveAircraftUseCase {
     const now = new Date();
     const brtDate = brtDateString(now);
     const live: LiveAircraft[] = [];
+    // All aircraft that passed SP_STATE filter (for noise computation)
+    const accepted: Array<{ lat: number; lon: number; altitude: number | null }> = [];
 
     const list = response.aircraft ?? response.ac ?? [];
     for (const ac of list) {
@@ -70,6 +75,9 @@ export class SaveAircraftUseCase {
       const inSPCity = this.isInBounds(ac, SaveAircraftUseCase.SP_CITY_BOUNDS);
       const icao = ac.hex.toUpperCase().padStart(6, "0");
       const alt = parseAltitude(ac.alt_geom) ?? parseAltitude(ac.alt_baro) ?? null;
+
+      // Collect for noise computation (all SP_STATE aircraft)
+      accepted.push({ lat: ac.lat!, lon: ac.lon!, altitude: alt });
 
       live.push({
         icao_hex:     icao,
@@ -104,5 +112,27 @@ export class SaveAircraftUseCase {
     }
 
     updateCache(live);
+
+    // Noise exposure aggregation — independent, errors must not affect main save
+    if (this.noiseRepo && accepted.length > 0) {
+      try {
+        const pollSeconds = env.pollIntervalMs / 1000;
+        const exposure = computeDistrictExposure(accepted, pollSeconds);
+        if (exposure.size > 0) {
+          const districts = getDistricts();
+          const rows = Array.from(exposure.entries()).map(([di, e]) => ({
+            code:        districts[di]?.code ?? String(di),
+            name:        districts[di]?.name ?? String(di),
+            sec60:       e.sec60,
+            sec70:       e.sec70,
+            sec80:       e.sec80,
+            personSec70: e.personSec70,
+          }));
+          await this.noiseRepo.increment(brtDate, rows);
+        }
+      } catch (err) {
+        console.error('[save-aircrafts] Erro ao persistir exposição a ruído:', err);
+      }
+    }
   }
 }
