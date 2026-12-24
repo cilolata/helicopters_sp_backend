@@ -19,8 +19,38 @@ describe('noiseRadiusM', () => {
     expect(r).toBeLessThan(858)
   })
 
+  it('noiseRadiusM(HELIPAD_ALT_FT, 80) > 0 (helicóptero baixo ainda alcança 80 dB no solo)', () => {
+    // HELIPAD_ALT_FT ≈ 2592 ft = ~30 m AGL; R80 ≈ 299 m
+    const r = noiseRadiusM(HELIPAD_ALT_FT, 80)
+    expect(r).toBeGreaterThan(250)
+    expect(r).toBeLessThan(350)
+  })
+
+  it('monotônico: R80 < R70 < R60 a HELIPAD_ALT_FT', () => {
+    const R60 = noiseRadiusM(HELIPAD_ALT_FT, 60)
+    const R70 = noiseRadiusM(HELIPAD_ALT_FT, 70)
+    const R80 = noiseRadiusM(HELIPAD_ALT_FT, 80)
+    expect(R80).toBeLessThan(R70)
+    expect(R70).toBeLessThan(R60)
+  })
+
   it('noiseRadiusM(3500, 80) === 0 (aeronave alta demais para 80 dB chegar ao solo)', () => {
     expect(noiseRadiusM(3500, 80)).toBe(0)
+  })
+
+  it('noiseRadiusM(10000, 60) === 0 (~3048 m AGL — acima do alcance de 60 dB no solo em SP)', () => {
+    // aglM = 10000*0.3048 - 760 ≈ 2288 m; slantLp(2288) ≈ 58.7 dB < 60
+    expect(noiseRadiusM(10000, 60)).toBe(0)
+  })
+
+  it('noiseRadiusM(9000, 60) > 0 (ainda abaixo do limiar de alcance a ~1983 m AGL)', () => {
+    // aglM = 9000*0.3048 - 760 ≈ 1983 m; slantLp(1983) ≈ 60.5 dB > 60
+    expect(noiseRadiusM(9000, 60)).toBeGreaterThan(0)
+  })
+
+  it('altitude AGL ≤ 0 → retorna 0', () => {
+    // Aeronave abaixo do terreno de SP (600 ft MSL < 760 m MSL) → aglM ≤ 0
+    expect(noiseRadiusM(600, 60)).toBe(0)
   })
 })
 

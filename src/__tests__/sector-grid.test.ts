@@ -83,3 +83,72 @@ describe('computeDistrictExposure', () => {
     expect(d0!.sec60).toBe(POLL)
   })
 })
+
+// ---- peakResidents60/70/80 --------------------------------------------------
+//
+// Pico instantâneo de moradores expostos em cada banda. Para cada setor, a
+// fração de sobreposição (círculo do setor × isólinha) é calculada e somada
+// por distrito. Dois helicópteros sobre o MESMO setor não duplicam — prevalece
+// a maior fração (max por setor, sum por distrito).
+
+describe('computeDistrictExposure — peakResidents60/70/80', () => {
+  const POLL = 30
+
+  it('aeronave diretamente sobre o setor: groundM=0 → overlapFraction=1 → peakResidents70 ≈ pop', () => {
+    const ac = { lat: -23.55, lon: -46.63, altitude: undefined }
+    const d0 = computeDistrictExposure([ac], POLL).get(0)!
+    // Setor 0 (pop=1000) exatamente abaixo — overlapFraction=1 → peakRes70 = 1000
+    expect(d0.peakResidents70).toBeGreaterThan(900)
+    expect(d0.peakResidents70).toBeLessThanOrEqual(1000)
+  })
+
+  it('invariante de banda: peakResidents60 ≥ peakResidents70 ≥ peakResidents80 > 0', () => {
+    // R60 ≈ 2060 m abrange setores 0 (0 m) + 1 (~1572 m); R70 ≈ 848 m abrange só setor 0
+    const ac = { lat: -23.55, lon: -46.63, altitude: undefined }
+    const d0 = computeDistrictExposure([ac], POLL).get(0)!
+    expect(d0.peakResidents60).toBeGreaterThan(d0.peakResidents70)
+    expect(d0.peakResidents70).toBeGreaterThanOrEqual(d0.peakResidents80)
+    expect(d0.peakResidents80).toBeGreaterThan(0)
+  })
+
+  it('dois helicópteros idênticos sobre o mesmo ponto: peakResidents não duplica', () => {
+    const ac = { lat: -23.55, lon: -46.63, altitude: undefined }
+    const single = computeDistrictExposure([ac], POLL)
+    const double = computeDistrictExposure([ac, ac], POLL)
+    expect(double.get(0)!.peakResidents70).toBe(single.get(0)!.peakResidents70)
+    expect(double.get(0)!.peakResidents60).toBe(single.get(0)!.peakResidents60)
+  })
+
+  it('dois helicópteros em setores distintos do mesmo distrito: peakResidents ≥ qualquer um sozinho', () => {
+    const ac0 = { lat: -23.55, lon: -46.63, altitude: undefined }  // perto setor 0 (pop=1000)
+    const ac1 = { lat: -23.56, lon: -46.64, altitude: undefined }  // perto setor 1 (pop=500)
+    const r0    = computeDistrictExposure([ac0], POLL)
+    const r1    = computeDistrictExposure([ac1], POLL)
+    const rBoth = computeDistrictExposure([ac0, ac1], POLL)
+    const best = Math.max(r0.get(0)?.peakResidents70 ?? 0, r1.get(0)?.peakResidents70 ?? 0)
+    expect(rBoth.get(0)!.peakResidents70).toBeGreaterThanOrEqual(best)
+  })
+
+  it('aeronave muito alta (10 000 ft) não alcança 70 dB no solo → peakResidents70 = 0', () => {
+    // noiseRadiusM(10000, 70): aglM ≈ 2288 m → slantLp(2288) < 70 dB → retorna 0
+    const ac = { lat: -23.55, lon: -46.63, altitude: 10000 }
+    expect(computeDistrictExposure([ac], POLL).get(0)?.peakResidents70 ?? 0).toBe(0)
+  })
+
+  it('d1 (longe de d0) não recebe peakResidents quando só d0 é coberto', () => {
+    const ac = { lat: -23.55, lon: -46.63, altitude: undefined }
+    expect(computeDistrictExposure([ac], POLL).get(1)?.peakResidents70 ?? 0).toBe(0)
+  })
+
+  it('peakResidents são inteiros (Math.round aplicado no agregado)', () => {
+    const ac = { lat: -23.55, lon: -46.63, altitude: undefined }
+    const d0 = computeDistrictExposure([ac], POLL).get(0)!
+    expect(Number.isInteger(d0.peakResidents60)).toBe(true)
+    expect(Number.isInteger(d0.peakResidents70)).toBe(true)
+    expect(Number.isInteger(d0.peakResidents80)).toBe(true)
+  })
+
+  it('sem aeronaves → mapa vazio (peakResidents implicitamente 0)', () => {
+    expect(computeDistrictExposure([], POLL).size).toBe(0)
+  })
+})

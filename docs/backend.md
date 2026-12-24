@@ -34,9 +34,13 @@ src/
   entities/models/              # interfaces TypeScript: AircraftRaw, AircraftDB, Dump1090Response
   repositories/
     aircrafts.repository.interface.ts
-    db/aircrafts.ts             # implementação Prisma
+    noise-districts.repository.interface.ts   # INoiseDistrictsRepository
+    db/
+      aircrafts.ts              # implementação Prisma para aeronaves
+      noise-districts.ts        # INSERT … ON CONFLICT com GREATEST para max_residents*
   use-cases.ts/
-    save-aircrafts.ts           # pipeline principal de ingestão
+    save-aircrafts.ts           # pipeline principal de ingestão + disparo de ruído
+    get-noise-districts-use-case.ts           # lê max_residents* ordenado por max_residents70 DESC
     get-aircraft-history-use-case.ts
     get-today-aircrafts-use-case.ts
     get-aircraft-export-use-case.ts
@@ -46,6 +50,8 @@ src/
   lib/
     aircraft-cache.ts           # cache em memória: updateCache / getCache
     helicopter-registry.ts      # carrega registro ANAC do banco na inicialização
+    noise-model.ts              # ISO 9613-2: noiseRadiusM, overlapFraction, effectiveAltFt, SECTOR_R
+    sector-grid.ts              # grid de setores + computeDistrictExposure + loadSectorGrid
   utils/
     scheduler.ts                # loop de polling + normalizadores de formato
     cleanup.ts                  # limpeza noturna de posições antigas
@@ -69,6 +75,7 @@ Todos os endpoints usam `express-rate-limit`. O app configura `trust proxy 1` pa
 | `GET` | `/aircrafts/history` | 30 req / 60 s | Aeronaves vistas em uma data BRT |
 | `GET` | `/aircrafts/export` | 30 req / 60 s | Histórico com última posição conhecida |
 | `GET` | `/aircrafts/:icao/route` | 30 req / 60 s | Trail de posições desde a meia-noite BRT |
+| `GET` | `/noise-districts` | 30 req / 60 s | Exposição a ruído por distrito (dia BRT atual ou `?date=YYYY-MM-DD`) |
 
 ### Parâmetros de query
 
@@ -111,6 +118,15 @@ Schema em `prisma/schema.prisma`.
 | `position` | Trail de posições append-only. Limpas diariamente. |
 | `daily_flight` | Um registro por aeronave/dia BRT/cidade. Gap > 15 min cria novo registro. |
 | `anac_registry` | Registro ANAC de helicópteros brasileiros. Carregado na inicialização. |
+| `noise_daily_district` | Exposição acumulada a ruído por distrito por dia BRT. PK composta: `(flight_date, district_code)`. |
+
+**Colunas de `noise_daily_district`:**
+
+| Coluna | Semântica |
+|--------|-----------|
+| `sec60/70/80` | Segundos acumulados no dia em que qualquer setor do distrito esteve dentro da isólinha X dB |
+| `person_sec70` | Dose cumulativa: Σ moradores × segundos a ≥70 dB |
+| `max_residents60/70/80` | Pico histórico de moradores expostos simultaneamente — nunca regride (via `GREATEST`) |
 
 **Fuso horário:** todo cálculo usa BRT = UTC−3. Meia-noite BRT = 03:00 UTC.
 
@@ -173,6 +189,77 @@ Variáveis mínimas para desenvolvimento local: `DATABASE_URL`, `DIRECT_URL`, `D
 
 ---
 
+## Modelo de ruído e exposição por distrito
+
+### Propagação — `src/lib/noise-model.ts`
+
+ISO 9613-2, campo livre, fonte pontual:
+
+| Constante | Valor | Descrição |
+|-----------|-------|-----------|
+| `L_REF_DB` | 90 dB(A) | Nível de referência a `D_REF_M` de distância inclinada |
+| `D_REF_M` | 100 m | Distância de referência (slant) |
+| `ALPHA_DBK` | 1.9 dB/km | Absorção atmosférica (limite inferior intencional — superestima raios) |
+| `SP_MSL_M` | 760 m | Elevação média do terreno de SP acima do MSL |
+| `HELIPAD_ALT_FT` | ≈ 2592 ft | Altitude de fallback (30 m AGL sobre SP) — representa operação em rooftop |
+| `SECTOR_R` | 134 m | Raio médio de um setor censitário em SP: √(1,521 km² / 26 889 / π) |
+
+**Funções exportadas:**
+
+- `effectiveAltFt(altitude?)` — retorna a altitude ADS-B quando disponível e acima do piso de heliporto; caso contrário retorna `HELIPAD_ALT_FT`.
+- `noiseRadiusM(altFt, targetDb)` — raio horizontal (metros) no solo onde o nível instantâneo = `targetDb`. Retorna 0 se a aeronave está alta demais para aquele nível atingir o solo. Usa bisseção (50 iterações → precisão sub-milimétrica).
+- `overlapFraction(d, r1, r2)` — fração da área do círculo `r1` (centrado a distância `d`) que cai dentro do círculo `r2` (área de lente). Elimina falsos-zeros quando o centróide do setor está ligeiramente fora da isófona mas parte da população está dentro.
+
+### Setores censitários — `src/lib/sector-grid.ts`
+
+Grid espacial dos 26 889 setores censitários de SP (IBGE Censo 2022). Carregado de `data/sp-sectors.json` na inicialização via `loadSectorGrid()`. Em testes, `setSectorGrid(fixture)` injeta fixture em memória.
+
+**`computeDistrictExposure(aircrafts, pollSeconds)`** — calcula exposição por distrito para um snapshot de aeronaves:
+
+```
+Para cada aeronave:
+  Calcula R60/R70/R80 via noiseRadiusM()
+  Para cada setor censitário dentro de R60+SECTOR_R:
+    Calcula fração de sobreposição: overlapFraction(groundM, SECTOR_R, Rxx)
+    Atualiza maxF60/70/80[setor] = max(anterior, fração atual)
+    Marca distrito como atingido nas bandas binárias (distHit60/70/80)
+
+Para cada setor:
+  peakRes70[distrito] += maxF70[setor] × pop[setor]   ← soma frações máximas
+
+Para cada distrito atingido:
+  sec60/70/80 = pollSeconds se distrito foi marcado, 0 caso contrário
+  personSec70 += peakRes70[distrito] × pollSeconds
+  peakResidents70 = round(peakRes70[distrito])          ← pico instantâneo
+```
+
+**Semântica de `peakResidents70`:** pico de moradores expostos a ≥70 dB em qualquer momento único do poll. Dois helicópteros sobre o **mesmo** setor não duplicam — prevalece a maior fração (`max` por setor). Dois helicópteros em **setores distintos** do mesmo distrito somam. Armazenado no banco via `GREATEST(existente, novo)` para nunca regredir.
+
+**`DistrictExposure`** (retornado por setor de distrito):
+
+| Campo | Tipo | Descrição |
+|-------|------|-----------|
+| `sec60/70/80` | `number` | Segundos acumulados com ≥X dB (flag binária × pollSeconds) |
+| `personSec70` | `number` | Dose cumulativa: Σ moradores × segundos a ≥70 dB |
+| `peakResidents60/70/80` | `number` | Pico de moradores expostos em qualquer poll — armazenado como máximo histórico |
+
+### Repositório — `src/repositories/noise-districts.repository.interface.ts`
+
+```typescript
+interface INoiseDistrictsRepository {
+  increment(date: string, rows: NoiseDistrictRow[]): Promise<void>
+  getByDate(date: string): Promise<NoiseDistrictRecord[]>
+}
+```
+
+A implementação (`src/repositories/db/noise-districts.ts`) usa `prisma.$executeRaw` com `INSERT ... ON CONFLICT DO UPDATE SET max_residents70 = GREATEST(max_residents70, EXCLUDED.max_residents70)` para garantir que o campo de pico nunca regride, mesmo com múltiplos polls concorrentes.
+
+### Integração no pipeline
+
+`SaveAircraftUseCase` chama `computeDistrictExposure()` a cada poll e passa os resultados para `noiseRepo.increment()` junto com a data BRT. O endpoint `GET /noise-districts?date=` delega para `GetNoiseDistrictsUseCase`, que lê `max_residents60/70/80` e retorna os distritos ordenados por `max_residents70 DESC`.
+
+---
+
 ## Testes
 
 ```bash
@@ -184,6 +271,10 @@ Cobertura por arquivo de teste:
 | Arquivo | Escopo |
 |---------|--------|
 | `save-aircrafts.test.ts` | Filtragem, geolocalização, cache em memória |
+| `noise-districts-use-case.test.ts` | `SaveAircraftUseCase` + noiseRepo: data BRT, peakResidents60/70/80 no shape dos rows, sec*/personSec70, filtros geográficos |
+| `get-noise-districts-use-case.test.ts` | `GetNoiseDistrictsUseCase`: mapeamento de campos, enriquecimento lat/lon, data BRT padrão |
+| `sector-grid.test.ts` | `computeDistrictExposure`: sec70, personSec70, peakResidents60/70/80, deduplicação, hierarquia de bandas, inteireza dos valores |
+| `noise-model.test.ts` | `noiseRadiusM`, `effectiveAltFt`, `overlapFraction` — edge cases e invariantes físicos |
 | `controllers.test.ts` | Todos os controllers HTTP (validação, erros, delegação) |
 | `validators.test.ts` | Helpers de validação: `parseDateParam`, `parseCityParam`, `ICAO_RE`, `DATE_RE` |
 | `aircrafts-repository.test.ts` | BRT helpers + queries do repositório (Prisma mockado) |
