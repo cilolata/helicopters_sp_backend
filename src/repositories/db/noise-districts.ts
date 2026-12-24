@@ -54,7 +54,7 @@ export class NoiseDistrictsRepository implements INoiseDistrictsRepository {
         sec80:         true,
         person_sec70:  true,
       },
-      orderBy: [{ sec70: 'desc' }, { sec60: 'desc' }],
+      orderBy: [{ person_sec70: 'desc' }, { sec70: 'desc' }],
     })
   }
 }
