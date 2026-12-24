@@ -11,6 +11,7 @@ export interface LiveAircraft {
   captured_at:  string;
   type:         'helicopter';
   city:         string | null;
+  model:        string | null;
 }
 
 let cache: LiveAircraft[] = [];

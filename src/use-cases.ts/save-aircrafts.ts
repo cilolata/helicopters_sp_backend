@@ -84,6 +84,7 @@ export class SaveAircraftUseCase {
         captured_at:  now.toISOString(),
         type:         "helicopter",
         city:         inSPCity ? "SP" : "SP_STATE",
+        model:        ac.t?.trim().toUpperCase() ?? null,
       });
 
       await this.repository.savePosition(icao, ac.lat!, ac.lon!, alt);

@@ -16,6 +16,8 @@ export interface AircraftRaw {
   ground?:    boolean | null;
   on_ground?: boolean | null; // ADSB.fi usa on_ground
   category?:  string | null;  // A7 = helicóptero
+  t?:         string | null;  // ICAO aircraft type code (e.g. "A139", "EC35")
+  r?:         string | null;  // aircraft registration (formatted, e.g. "PS-NPC")
 }
  
 export interface AircraftDB {
