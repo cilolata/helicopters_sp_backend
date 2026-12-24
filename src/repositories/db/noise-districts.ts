@@ -5,40 +5,42 @@ export class NoiseDistrictsRepository implements INoiseDistrictsRepository {
   async increment(
     date: string,
     rows: Array<{
-      code:        string
-      name:        string
-      sec60:       number
-      sec70:       number
-      sec80:       number
-      personSec70: number
+      code:            string
+      name:            string
+      sec60:           number
+      sec70:           number
+      sec80:           number
+      personSec70:     number
+      peakResidents60: number
+      peakResidents70: number
+      peakResidents80: number
     }>,
   ): Promise<void> {
     if (rows.length === 0) return
     await prisma.$transaction(
       rows.map((row) =>
-        prisma.noiseDailyDistrict.upsert({
-          where: {
-            flight_date_district_code: {
-              flight_date:   date,
-              district_code: row.code,
-            },
-          },
-          create: {
-            flight_date:   date,
-            district_code: row.code,
-            district_name: row.name,
-            sec60:         row.sec60,
-            sec70:         row.sec70,
-            sec80:         row.sec80,
-            person_sec70:  row.personSec70,
-          },
-          update: {
-            sec60:        { increment: row.sec60 },
-            sec70:        { increment: row.sec70 },
-            sec80:        { increment: row.sec80 },
-            person_sec70: { increment: row.personSec70 },
-          },
-        }),
+        prisma.$executeRaw`
+          INSERT INTO noise_daily_districts
+            (flight_date, district_code, district_name,
+             sec60, sec70, sec80, person_sec70,
+             max_residents60, max_residents70, max_residents80,
+             updated_at)
+          VALUES (
+            ${date}, ${row.code}, ${row.name},
+            ${row.sec60}, ${row.sec70}, ${row.sec80}, ${row.personSec70},
+            ${row.peakResidents60}, ${row.peakResidents70}, ${row.peakResidents80},
+            NOW()
+          )
+          ON CONFLICT (flight_date, district_code) DO UPDATE SET
+            sec60            = noise_daily_districts.sec60 + EXCLUDED.sec60,
+            sec70            = noise_daily_districts.sec70 + EXCLUDED.sec70,
+            sec80            = noise_daily_districts.sec80 + EXCLUDED.sec80,
+            person_sec70     = noise_daily_districts.person_sec70 + EXCLUDED.person_sec70,
+            max_residents60  = GREATEST(noise_daily_districts.max_residents60, EXCLUDED.max_residents60),
+            max_residents70  = GREATEST(noise_daily_districts.max_residents70, EXCLUDED.max_residents70),
+            max_residents80  = GREATEST(noise_daily_districts.max_residents80, EXCLUDED.max_residents80),
+            updated_at       = NOW()
+        `
       ),
     )
   }
@@ -47,14 +49,17 @@ export class NoiseDistrictsRepository implements INoiseDistrictsRepository {
     return prisma.noiseDailyDistrict.findMany({
       where:   { flight_date: date },
       select: {
-        district_code: true,
-        district_name: true,
-        sec60:         true,
-        sec70:         true,
-        sec80:         true,
-        person_sec70:  true,
+        district_code:   true,
+        district_name:   true,
+        sec60:           true,
+        sec70:           true,
+        sec80:           true,
+        person_sec70:    true,
+        max_residents60: true,
+        max_residents70: true,
+        max_residents80: true,
       },
-      orderBy: [{ person_sec70: 'desc' }, { sec70: 'desc' }],
+      orderBy: [{ max_residents70: 'desc' }, { sec70: 'desc' }],
     })
   }
 }

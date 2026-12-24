@@ -121,12 +121,15 @@ export class SaveAircraftUseCase {
         if (exposure.size > 0) {
           const districts = getDistricts();
           const rows = Array.from(exposure.entries()).map(([di, e]) => ({
-            code:        districts[di]?.code ?? String(di),
-            name:        districts[di]?.name ?? String(di),
-            sec60:       e.sec60,
-            sec70:       e.sec70,
-            sec80:       e.sec80,
-            personSec70: e.personSec70,
+            code:            districts[di]?.code ?? String(di),
+            name:            districts[di]?.name ?? String(di),
+            sec60:           e.sec60,
+            sec70:           e.sec70,
+            sec80:           e.sec80,
+            personSec70:     e.personSec70,
+            peakResidents60: e.peakResidents60,
+            peakResidents70: e.peakResidents70,
+            peakResidents80: e.peakResidents80,
           }));
           await this.noiseRepo.increment(brtDate, rows);
         }

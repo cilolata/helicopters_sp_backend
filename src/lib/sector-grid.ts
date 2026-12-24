@@ -25,10 +25,13 @@ export interface SectorGrid {
 }
 
 export interface DistrictExposure {
-  sec60:       number
-  sec70:       number
-  sec80:       number
-  personSec70: number
+  sec60:            number
+  sec70:            number
+  sec80:            number
+  personSec70:      number
+  peakResidents60:  number
+  peakResidents70:  number
+  peakResidents80:  number
 }
 
 // ---- Estado interno -------------------------------------------------------
@@ -120,9 +123,11 @@ export function computeDistrictExposure(
   const g = _grid
   const n = g.lat.length
 
-  // Per-sector max fraction for personSec70
+  // Per-sector max fraction per band
+  const maxF60Sector = new Float64Array(n)
   const maxF70Sector = new Float64Array(n)
-  // Per-district flags for binary exposure bands
+  const maxF80Sector = new Float64Array(n)
+  // Per-district flags for binary exposure bands (sec60/70/80)
   const distHit60 = new Set<number>()
   const distHit70 = new Set<number>()
   const distHit80 = new Set<number>()
@@ -159,24 +164,42 @@ export function computeDistrictExposure(
           if (R70 > 0 && groundM < R70) distHit70.add(di)
           if (R80 > 0 && groundM < R80) distHit80.add(di)
 
-          // personSec70: max fraction across aircraft for this sector
+          const f60 = overlapFraction(groundM, SECTOR_R, R60)
+          if (f60 > maxF60Sector[b]) maxF60Sector[b] = f60
+
           if (R70 > 0) {
             const f70 = overlapFraction(groundM, SECTOR_R, R70)
             if (f70 > maxF70Sector[b]) maxF70Sector[b] = f70
+          }
+
+          if (R80 > 0) {
+            const f80 = overlapFraction(groundM, SECTOR_R, R80)
+            if (f80 > maxF80Sector[b]) maxF80Sector[b] = f80
           }
         }
       }
     }
   }
 
-  // Aggregate personSec70 per district
-  const personSec70Map = new Map<number, number>()
+  // Aggregate per-district metrics; reset sector arrays for next call
+  const personSec70Map    = new Map<number, number>()
+  const peakRes60Map      = new Map<number, number>()
+  const peakRes70Map      = new Map<number, number>()
+  const peakRes80Map      = new Map<number, number>()
   for (let b = 0; b < n; b++) {
+    const di = g.dist[b]
+    if (maxF60Sector[b] > 0) {
+      peakRes60Map.set(di, (peakRes60Map.get(di) ?? 0) + maxF60Sector[b] * g.pop[b])
+      maxF60Sector[b] = 0
+    }
     if (maxF70Sector[b] > 0) {
-      const di  = g.dist[b]
-      const val = (personSec70Map.get(di) ?? 0) + maxF70Sector[b] * g.pop[b] * pollSeconds
-      personSec70Map.set(di, val)
-      maxF70Sector[b] = 0  // reset for next call
+      personSec70Map.set(di, (personSec70Map.get(di) ?? 0) + maxF70Sector[b] * g.pop[b] * pollSeconds)
+      peakRes70Map.set(di, (peakRes70Map.get(di) ?? 0) + maxF70Sector[b] * g.pop[b])
+      maxF70Sector[b] = 0
+    }
+    if (maxF80Sector[b] > 0) {
+      peakRes80Map.set(di, (peakRes80Map.get(di) ?? 0) + maxF80Sector[b] * g.pop[b])
+      maxF80Sector[b] = 0
     }
   }
 
@@ -184,10 +207,13 @@ export function computeDistrictExposure(
   const allTouched = new Set([...distHit60, ...distHit70, ...distHit80, ...personSec70Map.keys()])
   for (const di of allTouched) {
     result.set(di, {
-      sec60:       distHit60.has(di) ? pollSeconds : 0,
-      sec70:       distHit70.has(di) ? pollSeconds : 0,
-      sec80:       distHit80.has(di) ? pollSeconds : 0,
-      personSec70: personSec70Map.get(di) ?? 0,
+      sec60:           distHit60.has(di) ? pollSeconds : 0,
+      sec70:           distHit70.has(di) ? pollSeconds : 0,
+      sec80:           distHit80.has(di) ? pollSeconds : 0,
+      personSec70:     personSec70Map.get(di) ?? 0,
+      peakResidents60: Math.round(peakRes60Map.get(di) ?? 0),
+      peakResidents70: Math.round(peakRes70Map.get(di) ?? 0),
+      peakResidents80: Math.round(peakRes80Map.get(di) ?? 0),
     })
   }
 
