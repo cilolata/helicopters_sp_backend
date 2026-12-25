@@ -29,14 +29,19 @@ Express + TypeScript backend. Polls up to three live flight data sources in para
    - **dump1090 / adsb.fi format** (`{ aircraft: [...] }` or `{ ac: [...] }`) — passed through as-is.
 4. `SaveAircraftUseCase` (`src/use-cases.ts/save-aircrafts.ts`):
    - Accepts a `Dump1090Response` (scheduler extracts `response.aircraft ?? response.ac`).
-   - Discards aircraft that are on ground, missing hex/lat/lon, or with fewer than 1 ADS-B message.
-   - **Classification**: looks up normalized callsign (uppercased, hyphens stripped) in `helicopterRegistry` — a `Set<string>` of registrations loaded from the `anac_registry` DB table. Only aircraft whose registration matches a registry entry, or with ADS-B category `A7`, are kept.
+   - Discards aircraft missing `hex` or `lat/lon` (no identity / no position to render).
+   - Aircraft on ground (`ground=true` / `on_ground=true`) are **kept** — transponder active means engine running; they appear on the map with `on_ground=1` and contribute to noise calculations.
+   - **Classification** (any one signal suffices):
+     1. Callsign or `r` field matches a registration in `helicopterRegistry` (ANAC registry — `Set<string>` loaded from DB at startup).
+     2. ICAO type code (`t` field) is in `HELICOPTER_TYPE_CODES` (`src/lib/helicopter-types.ts` — ICAO Doc 8643 designators).
+     3. ADS-B category field equals `A7`.
+   - For aircraft identified only by type code or `A7` (no ANAC match), fewer than 1 ADS-B message triggers discard to avoid ghost detections.
    - Entries in `BLOCKED_CALLSIGNS` are silently dropped.
    - **Geographic filter (three levels)**:
      - `BR_BOUNDS` (lat −33.75…5.27, lon −73.99…−28.85) — aircraft outside Brazil are discarded entirely.
      - `SP_STATE_BOUNDS` (lat −25.32…−19.78, lon −53.11…−44.16) — aircraft outside the state of São Paulo are discarded; they never reach the cache.
      - `SP_CITY_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — São Paulo municipality aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel) and tagged `city='SP'`. Aircraft that pass BR + SP_STATE but fail SP_CITY get `savePosition` only (no `daily_flight`) and are cached with `city='SP_STATE'`.
-   - `GET /aircrafts` filters the cache to `city === 'SP'` before returning (see `get-helicopters-use-case.ts`).
+   - `GET /aircrafts` returns the full cache (both `city='SP'` and `city='SP_STATE'`); no additional city filter is applied by `GetHelicoptersUseCase`.
 5. `src/utils/cleanup.ts` runs nightly at BRT midnight (UTC 03:00) via a self-rescheduling `setTimeout`. Each run deletes: (a) `Position` records older than the current BRT day, (b) `DailyFlight` records whose `flight_date` falls before the first day of the current BRT month, and (c) `NoiseDailyDistrict` records before the same BRT month start. History is therefore limited to the current calendar month.
 
 ### ANAC registry
@@ -47,7 +52,7 @@ Loaded at startup from the `anac_registry` table in the database into a `Set<str
 
 | Route | Rate limit | Description |
 |---|---|---|
-| `GET /aircrafts` | 10 req/10s | Live helicopters (in-memory cache) — returns only aircraft with `city='SP'` (São Paulo municipality) |
+| `GET /aircrafts` | 10 req/10s | Live helicopters (in-memory cache) — returns all aircraft (both `city='SP'` and `city='SP_STATE'`) |
 | `GET /aircrafts/today` | 30 req/60s | All aircraft seen today (BRT day) |
 | `GET /aircrafts/history?date=YYYY-MM-DD` | 30 req/60s | Aircraft seen on a given BRT day |
 | `GET /aircrafts/noise/districts?date=YYYY-MM-DD` | 30 req/60s | Noise exposure by district (default: current BRT day), ordered by `max_residents70 DESC` |
@@ -97,6 +102,7 @@ src/
   lib/
     aircraft-cache.ts            # In-memory LiveAircraft[] (updateCache / getCache)
     helicopter-registry.ts       # Loads ANAC registry from DB at startup → Set<string>
+    helicopter-types.ts          # HELICOPTER_TYPE_CODES — ICAO Doc 8643 type designators for helicopters
     noise-model.ts               # ISO 9613-2: noiseRadiusM, overlapFraction, effectiveAltFt, SECTOR_R
     sector-grid.ts               # 26 889-sector grid + computeDistrictExposure + loadSectorGrid
   utils/

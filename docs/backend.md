@@ -14,10 +14,10 @@ Fontes ADS-B (1-3)
        │  normaliza formatos (FR24, dump1090, adsb.fi)
        ▼
 SaveAircraftUseCase
-       │  filtra: solo, sem matrícula, fora do Brasil
-       │  classifica: registro ANAC ou categoria A7
+       │  filtra: sem hex, sem lat/lon, fora do Brasil
+       │  classifica: registro ANAC · tipo ICAO · categoria A7
        │  distribui por região geográfica
-       ├─► cache em memória (todos que passaram pelo filtro Brasil)
+       ├─► cache em memória (todos que passaram pelo filtro SP_STATE)
        └─► banco de dados PostgreSQL (apenas município de SP)
 ```
 
@@ -54,6 +54,7 @@ src/
   lib/
     aircraft-cache.ts           # cache em memória: updateCache / getCache
     helicopter-registry.ts      # carrega registro ANAC do banco na inicialização
+    helicopter-types.ts         # HELICOPTER_TYPE_CODES — designadores de tipo ICAO (Doc 8643)
     noise-model.ts              # ISO 9613-2: noiseRadiusM, overlapFraction, effectiveAltFt, SECTOR_R
     sector-grid.ts              # grid de setores + computeDistrictExposure + loadSectorGrid
   utils/
@@ -73,7 +74,7 @@ Todos os endpoints usam `express-rate-limit`. O app configura `trust proxy 1` pa
 
 | Método | Rota | Rate limit | Descrição |
 |--------|------|-----------|-----------|
-| `GET` | `/aircrafts` | 10 req / 10 s | Helicópteros ao vivo (cache em memória, apenas município SP) |
+| `GET` | `/aircrafts` | 10 req / 10 s | Helicópteros ao vivo (cache em memória — município SP e estado SP) |
 | `GET` | `/aircrafts/today` | 30 req / 60 s | Aeronaves vistas hoje (dia BRT) |
 | `GET` | `/aircrafts/history` | 30 req / 60 s | Aeronaves vistas em uma data BRT |
 | `GET` | `/aircrafts/noise/districts` | 30 req / 60 s | Exposição a ruído por distrito (dia BRT atual ou `?date=YYYY-MM-DD`) |
@@ -141,12 +142,18 @@ Schema em `prisma/schema.prisma`.
 3. Normalização por formato:
    - **FR24** (`{ data: [...] }`) → `normalizeFR24()`: usa `reg` como `flight` para match no ANAC.
    - **dump1090/adsb.fi** (`{ aircraft: [...] }` ou `{ ac: [...] }`) → passagem direta.
-4. `SaveAircraftUseCase` descarta: em solo, sem hex/lat/lon, < 1 mensagem ADS-B, não listado no ANAC (a menos que categoria `A7`), bloqueado por `BLOCKED_CALLSIGNS`.
+4. `SaveAircraftUseCase` descarta: sem `hex`, sem `lat/lon`, não identificado como helicóptero, bloqueado por `BLOCKED_CALLSIGNS`. Aeronaves em solo (`on_ground=true`) são **mantidas** — transponder ativo indica motor ligado; aparecem no mapa e contribuem para o cálculo de ruído.
+   - **Classificação** (qualquer sinal basta):
+     1. Matrícula (`callsign` ou campo `r`) bate no registro ANAC (`helicopterRegistry`) — helicópteros brasileiros cadastrados.
+     2. Código de tipo ICAO (`t`) consta em `HELICOPTER_TYPE_CODES` (ICAO Doc 8643).
+     3. Categoria ADS-B = `A7` (autodeclarado pelo transponder).
+   - Aeronaves sem match ANAC (identificadas só por tipo ou A7) ainda exigem `messages >= 1` para evitar fantasmas de ADS-B.
 5. Filtro geográfico em três níveis:
    - `BR_BOUNDS` — fora do Brasil → descartado.
    - `SP_STATE_BOUNDS` — fora do estado de SP → descartado (não entra nem no cache).
    - `SP_CITY_BOUNDS` — município de SP → `savePosition` + `saveDailyFlight` + `saveAircraft` + cache com `city='SP'`.
-   - Estado SP fora do município → `savePosition` apenas + cache com `city='SP_STATE'` (não aparece em `GET /aircrafts`).
+   - Estado SP fora do município → `savePosition` apenas + cache com `city='SP_STATE'`.
+6. `GET /aircrafts` retorna todo o cache (tanto `city='SP'` quanto `city='SP_STATE'`), sem filtro adicional por cidade.
 6. `cleanup.ts` deleta posições anteriores ao dia BRT atual via `ICleanupAircraftsRepository.deleteOldPositions/deleteOldDailyFlights` e ruído do mês anterior via `INoiseDistrictsRepository.deleteOldNoise`, agendando-se via `setTimeout` para a próxima meia-noite BRT.
 
 ---
