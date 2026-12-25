@@ -1,7 +1,7 @@
-import { Request, Response } from 'express';
-import { makeGetTodayAircraftsUseCase } from '../use-cases.ts/factory/make-get-today-aircrafts';
-import { parseCityParam } from './validators';
-import { asyncHandler } from './async-handler';
+import type { Request, Response } from "express";
+import { makeGetTodayAircraftsUseCase } from "../use-cases.ts/factory/make-get-today-aircrafts";
+import { asyncHandler } from "./async-handler";
+import { parseCityParam } from "./validators";
 
 export const aircraftsToday = asyncHandler(async (req: Request, res: Response) => {
   const city = parseCityParam(req);

@@ -1,4 +1,4 @@
-import { AircraftDB } from "../entities/models/aircraft.interface";
+import type { AircraftDB } from "../entities/models/aircraft.interface";
 
 export interface IAircraftsRepository {
   findToday(city?: string): Promise<unknown[]>;

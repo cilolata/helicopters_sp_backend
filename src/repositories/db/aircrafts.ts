@@ -1,5 +1,5 @@
-import { AircraftDB } from "../../entities/models/aircraft.interface";
 import prisma from "../../config/database";
+import type { AircraftDB } from "../../entities/models/aircraft.interface";
 import { brtDateString, brtMidnightCutoff, brtMonthStart } from "../../utils/brt";
 
 export class AircraftsRepository {
@@ -24,12 +24,7 @@ export class AircraftsRepository {
     `;
   }
 
-  async savePosition(
-    icao_hex: string,
-    lat: number,
-    lon: number,
-    altitude: number | null,
-  ): Promise<void> {
+  async savePosition(icao_hex: string, lat: number, lon: number, altitude: number | null): Promise<void> {
     await prisma.position.create({ data: { icao_hex, lat, lon, altitude } });
   }
 
@@ -79,7 +74,16 @@ export class AircraftsRepository {
       });
     } else {
       await prisma.dailyFlight.create({
-        data: { icao_hex, flight_date, city, first_seen: now, last_seen: now, last_lat: lat, last_lon: lon, last_alt: altitude },
+        data: {
+          icao_hex,
+          flight_date,
+          city,
+          first_seen: now,
+          last_seen: now,
+          last_lat: lat,
+          last_lon: lon,
+          last_alt: altitude,
+        },
       });
     }
   }
@@ -88,16 +92,16 @@ export class AircraftsRepository {
     await prisma.aircraft.upsert({
       where: { icao_hex: aircraft.icao_hex },
       create: {
-        icao_hex:      aircraft.icao_hex,
-        first_seen:    aircraft.first_seen ?? new Date(),
-        last_seen:     aircraft.last_seen ?? new Date(),
+        icao_hex: aircraft.icao_hex,
+        first_seen: aircraft.first_seen ?? new Date(),
+        last_seen: aircraft.last_seen ?? new Date(),
         last_callsign: aircraft.last_callsign ?? null,
-        last_squawk:   aircraft.last_squawk ?? null,
+        last_squawk: aircraft.last_squawk ?? null,
       },
       update: {
-        last_seen:     aircraft.last_seen ?? new Date(),
+        last_seen: aircraft.last_seen ?? new Date(),
         last_callsign: aircraft.last_callsign ?? undefined,
-        last_squawk:   aircraft.last_squawk ?? undefined,
+        last_squawk: aircraft.last_squawk ?? undefined,
       },
     });
   }

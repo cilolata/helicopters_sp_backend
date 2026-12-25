@@ -1,4 +1,4 @@
-import { Request, Response, NextFunction } from 'express';
+import type { NextFunction, Request, Response } from "express";
 
 export function asyncHandler(
   fn: (req: Request, res: Response) => Promise<void>,

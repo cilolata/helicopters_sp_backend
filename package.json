@@ -11,7 +11,10 @@
     "db:studio": "prisma studio",
     "registry:build": "node scripts/build-anac-registry.js",
     "registry:build-json": "node scripts/build-anac-from-json.js",
-    "test": "jest"
+    "test": "jest",
+    "format": "biome format --write ./src",
+    "lint": "biome lint ./src",
+    "check": "biome check --write ./src"
   },
   "dependencies": {
     "@prisma/client": "^6.0.0",
@@ -22,18 +25,13 @@
     "helmet": "^8.1.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/node": "25.5.0",
-    "@typescript-eslint/eslint-plugin": "^8.57.0",
-    "@typescript-eslint/parser": "^8.57.0",
-    "eslint": "^10.0.3",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.5",
     "jest": "^30.4.2",
     "nodemon": "^3.1.14",
-    "prettier": "^3.8.1",
     "prisma": "^6.19.3",
     "ts-jest": "^29.4.11",
     "ts-node": "^10.9.2",

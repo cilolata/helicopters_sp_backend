@@ -1,25 +1,26 @@
-import prisma from '../../config/database'
-import { INoiseDistrictsRepository } from '../noise-districts.repository.interface'
+import prisma from "../../config/database";
+import type { INoiseDistrictsRepository } from "../noise-districts.repository.interface";
 
 export class NoiseDistrictsRepository implements INoiseDistrictsRepository {
   async increment(
     date: string,
     rows: Array<{
-      code:            string
-      name:            string
-      sec60:           number
-      sec70:           number
-      sec80:           number
-      personSec70:     number
-      peakResidents60: number
-      peakResidents70: number
-      peakResidents80: number
+      code: string;
+      name: string;
+      sec60: number;
+      sec70: number;
+      sec80: number;
+      personSec70: number;
+      peakResidents60: number;
+      peakResidents70: number;
+      peakResidents80: number;
     }>,
   ): Promise<void> {
-    if (rows.length === 0) return
+    if (rows.length === 0) return;
     await prisma.$transaction(
-      rows.map((row) =>
-        prisma.$executeRaw`
+      rows.map(
+        (row) =>
+          prisma.$executeRaw`
           INSERT INTO noise_daily_districts
             (flight_date, district_code, district_name,
              sec60, sec70, sec80, person_sec70,
@@ -40,26 +41,26 @@ export class NoiseDistrictsRepository implements INoiseDistrictsRepository {
             max_residents70  = GREATEST(noise_daily_districts.max_residents70, EXCLUDED.max_residents70),
             max_residents80  = GREATEST(noise_daily_districts.max_residents80, EXCLUDED.max_residents80),
             updated_at       = NOW()
-        `
+        `,
       ),
-    )
+    );
   }
 
   async getByDate(date: string) {
     return prisma.noiseDailyDistrict.findMany({
-      where:   { flight_date: date },
+      where: { flight_date: date },
       select: {
-        district_code:   true,
-        district_name:   true,
-        sec60:           true,
-        sec70:           true,
-        sec80:           true,
-        person_sec70:    true,
+        district_code: true,
+        district_name: true,
+        sec60: true,
+        sec70: true,
+        sec80: true,
+        person_sec70: true,
         max_residents60: true,
         max_residents70: true,
         max_residents80: true,
       },
-      orderBy: [{ max_residents70: 'desc' }, { sec70: 'desc' }],
-    })
+      orderBy: [{ max_residents70: "desc" }, { sec70: "desc" }],
+    });
   }
 }

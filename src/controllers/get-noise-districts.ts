@@ -1,24 +1,24 @@
-import { Request, Response } from 'express'
-import { makeGetNoiseDistrictsUseCase } from '../use-cases.ts/factory/make-get-noise-districts'
-import { asyncHandler } from './async-handler'
-import { brtDateString } from '../utils/brt'
+import type { Request, Response } from "express";
+import { makeGetNoiseDistrictsUseCase } from "../use-cases.ts/factory/make-get-noise-districts";
+import { brtDateString } from "../utils/brt";
+import { asyncHandler } from "./async-handler";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const noiseDistricts = asyncHandler(async (req: Request, res: Response) => {
-  const rawDate = req.query.date
+  const rawDate = req.query.date;
 
-  let date: string
-  if (rawDate == null || rawDate === '') {
-    date = brtDateString(new Date())
+  let date: string;
+  if (rawDate == null || rawDate === "") {
+    date = brtDateString(new Date());
   } else {
     if (Array.isArray(rawDate) || !DATE_RE.test(String(rawDate))) {
-      res.status(400).json({ error: 'invalid date' })
-      return
+      res.status(400).json({ error: "invalid date" });
+      return;
     }
-    date = String(rawDate)
+    date = String(rawDate);
   }
 
-  const result = await makeGetNoiseDistrictsUseCase().execute(date)
-  res.json(result)
-})
+  const result = await makeGetNoiseDistrictsUseCase().execute(date);
+  res.json(result);
+});

@@ -1,15 +1,15 @@
-import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
-import helmet from "helmet";
+import express, { type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
+import helmet from "helmet";
 import { env } from "./env";
 import "./utils/scheduler";
 import "./utils/cleanup";
-import { aircrafts } from "./controllers/get-helicopters";
-import { aircraftsToday } from "./controllers/get-today-aircrafts";
 import { aircraftsHistory } from "./controllers/get-aircraft-history";
 import { aircraftRoute } from "./controllers/get-aircraft-route";
+import { aircrafts } from "./controllers/get-helicopters";
 import { noiseDistricts } from "./controllers/get-noise-districts";
+import { aircraftsToday } from "./controllers/get-today-aircrafts";
 import { apiKeyMiddleware } from "./middlewares/api-key";
 
 const app = express();
