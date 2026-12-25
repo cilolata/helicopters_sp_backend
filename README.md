@@ -1,36 +1,49 @@
 # Helicopters Radar SP — Backend
 
-API Node.js/Express que consome um feed ADS-B externo, persiste as posições em PostgreSQL e serve os dados para o frontend.
+API Node.js/Express que consome até três feeds ADS-B em paralelo, filtra helicópteros pelo registro ANAC, persiste posições em PostgreSQL, calcula exposição a ruído por distrito censitário e serve os dados para o frontend.
 
 ---
 
 ## Fluxo de dados
 
 ```
-Feed ADS-B (JSON)
+Fontes ADS-B (1–3)
         │
-        │  HTTP GET a cada 5 s (scheduler.ts)
+        │  HTTP GET a cada POLL_INTERVAL_MS (scheduler.ts)
+        │  normaliza formatos (FR24, dump1090, adsb.fi)
+        │  mergeAircraft() — deduplicação por ICAO hex
         ▼
 SaveAircraftUseCase
-  ├─ valida (hex + lat/lon + ≥1 msg)
-  ├─ filtra bounding box São Paulo
-  ├─ descarta em solo (on_ground/ground)
-  ├─ cruza com registro ANAC (callsign → owner/model/operator)
-  │     └─ descarta aeronaves sem entrada no registro
-  ├─ persiste → PostgreSQL
-  │     ├─ positions (append)
-  │     └─ aircraft  (upsert last_seen)
-  └─ atualiza in-memory cache
+  ├─ descarta: em solo, sem hex/lat/lon, < 1 msg ADS-B
+  ├─ classifica: match no registro ANAC (DB) ou categoria A7
+  ├─ descarta: policiais + BLOCKED_CALLSIGNS
+  ├─ filtro geográfico (3 níveis):
+  │     BR_BOUNDS         → fora do Brasil → descarta
+  │     SP_STATE_BOUNDS   → fora do estado SP → descarta
+  │     SP_CITY_BOUNDS    → município SP → salva no banco (positions + daily_flight + aircraft)
+  │                        estado SP fora do município → só cache (city='SP_STATE')
+  ├─ computeDistrictExposure → noiseRepo.increment (por poll)
+  └─ atualiza cache em memória
         │
         ▼
-GET /aircrafts → retorna cache (sem hit no banco por requisição)
+GET /aircrafts → retorna cache filtrado city === 'SP' (sem hit no banco por requisição)
 ```
 
 ---
 
 ## Registro ANAC
 
-`prisma/data/anac-registry.json` é o filtro central do sistema: apenas aeronaves com matrícula presente nesse arquivo chegam à API. É carregado em um `Map<callsign, {owner, model, operator}>` na inicialização (`helicopter-registry.ts`). Atualizar o arquivo e reiniciar o servidor é suficiente para incluir novas matrículas.
+Carregado na inicialização do `anac_registry` **table** (PostgreSQL). Mapeia matrícula normalizada (uppercase, sem hífens) → `{ owner, model, operator }`. Populado via `npm run registry:build` a partir do CSV oficial ANAC. Atualizar o banco e reiniciar o servidor é suficiente para incluir novas matrículas.
+
+---
+
+## Multi-fonte ADS-B
+
+`DUMP1090_HOST` é a fonte primária. `DUMP1090_HOST_2` e `DUMP1090_HOST_3` são backups — ativados apenas quando a primária retorna zero resultados (rate limit, offline). `mergeAircraft()` deduplicação por ICAO hex (lowercase), mantém a entrada com mais mensagens ADS-B.
+
+Normalização por formato:
+- **FR24** (`{ data: [...] }`) → `normalizeFR24()`: usa `reg` como `flight` para match no ANAC. Unidades já em ft/kt.
+- **dump1090 / adsb.fi** (`{ aircraft: [...] }` ou `{ ac: [...] }`) → passagem direta.
 
 ---
 
@@ -38,11 +51,12 @@ GET /aircrafts → retorna cache (sem hit no banco por requisição)
 
 | Método | Rota | Rate limit | Descrição |
 |---|---|---|---|
-| GET | `/aircrafts` | 10 req / 10 s | Helicópteros ao vivo (cache) |
+| GET | `/aircrafts` | 10 req / 10 s | Helicópteros ao vivo (cache) — só município SP |
 | GET | `/aircrafts/today` | 30 req / 60 s | Voos do dia (BRT) |
-| GET | `/aircrafts/history?date=YYYY-MM-DD` | 30 req / 60 s | Voos de uma data |
+| GET | `/aircrafts/history?date=YYYY-MM-DD` | 30 req / 60 s | Voos de uma data BRT |
 | GET | `/aircrafts/export?date=YYYY-MM-DD` | 30 req / 60 s | Export com última posição (para PDF) |
-| GET | `/aircrafts/:icao/route` | 30 req / 60 s | Rota do dia do ICAO (até 2 000 pontos) |
+| GET | `/aircrafts/:icao/route` | 30 req / 60 s | Trail do dia do ICAO (até 2 000 pontos) |
+| GET | `/noise-districts?date=YYYY-MM-DD` | 30 req / 60 s | Exposição a ruído por distrito (padrão: dia BRT atual), ordenado por `max_residents70 DESC` |
 
 ---
 
@@ -50,7 +64,7 @@ GET /aircrafts → retorna cache (sem hit no banco por requisição)
 
 ```
 aircraft                               positions
-──────────────────────────────         ───────────────────────────────
+──────────────────────────────         ──────────────────────────────
 icao_hex      VARCHAR(6)   PK          id          SERIAL  PK
 first_seen    TIMESTAMPTZ              icao_hex    VARCHAR(6)
 last_seen     TIMESTAMPTZ  ← índice    lat         FLOAT
@@ -59,13 +73,33 @@ last_squawk   VARCHAR(4)               altitude    INT
 operator      VARCHAR(200)             captured_at TIMESTAMPTZ ← índice
 owner         VARCHAR(200)                         (icao_hex, captured_at DESC)
 model         VARCHAR(100)
+
+daily_flight                           noise_daily_district
+──────────────────────────────         ──────────────────────────────
+id            SERIAL  PK               flight_date  DATE    ┐ PK composta
+icao_hex      VARCHAR(6)               district_code TEXT   ┘
+flight_date   DATE                     sec60/70/80  INT     (segundos acumulados)
+city          VARCHAR(10)              person_sec70 FLOAT   (dose cumulativa)
+                                       max_residents60/70/80 INT (pico — via GREATEST)
 ```
 
-`positions` é append-only. O índice `(icao_hex, captured_at DESC)` serve as queries de rota e export. `cleanup.ts` apaga posições anteriores à meia-noite BRT diariamente (se reagenda via `setTimeout` para a próxima meia-noite).
+`positions` é append-only. Limpas diariamente (anterior ao dia BRT atual). `daily_flight` é limpo mensalmente (meses anteriores). `noise_daily_district.max_residents*` nunca regride — atualizado via `INSERT ... ON CONFLICT DO UPDATE SET max_residents70 = GREATEST(...)`.
 
 ### Timezone BRT
 
-Todas as queries por data convertem o intervalo para UTC: `BRT 00:00` = `UTC 03:00` do mesmo dia, `BRT 23:59:59` = `UTC 02:59:59` do dia seguinte.
+Todas as queries por data convertem para UTC: `BRT 00:00` = `UTC 03:00` do mesmo dia.
+
+---
+
+## Modelo de ruído
+
+ISO 9613-2, `L_REF = 90 dB(A)` a 100 m, `α = 1,9 dB/km` (conservador — superestima raios). Em `src/lib/noise-model.ts`:
+
+- `noiseRadiusM(altFt, targetDb)` — raio horizontal (m) por bisseção (50 iter.).
+- `overlapFraction(d, r1, r2)` — fração de área de lente; elimina falsos-zeros nos bordos do setor.
+- `effectiveAltFt(altitude?)` — altitude ADS-B ou fallback `HELIPAD_ALT_FT`.
+
+`src/lib/sector-grid.ts` — grid dos 26 889 setores censitários de SP (IBGE 2022). `computeDistrictExposure(aircrafts, pollSeconds)` calcula `sec60/70/80`, `personSec70` e `peakResidents60/70/80` por distrito a cada poll. Chamado em `SaveAircraftUseCase` e persistido via `noiseRepo.increment()`.
 
 ---
 
@@ -74,33 +108,36 @@ Todas as queries por data convertem o intervalo para UTC: `BRT 00:00` = `UTC 03:
 ```
 src/
   app.ts                        Express + rotas + middlewares
-  server.ts                     Ponto de entrada (listen)
+  server.ts                     Ponto de entrada (listen + Slow Loris guards)
   env/index.ts                  Variáveis de ambiente validadas
-  utils/
-    scheduler.ts                Loop de coleta (setInterval + flag running)
-    cleanup.ts                  Limpeza diária de positions
-    brt.ts                      Utilitários de timezone BRT
+  config/database.ts            Singleton Prisma
+  entities/models/              Interfaces: AircraftRaw, AircraftDB, Dump1090Response
+  repositories/db/
+    aircrafts.ts                Queries Prisma de aeronaves
+    noise-districts.ts          INSERT … ON CONFLICT GREATEST para max_residents
   use-cases.ts/
-    save-aircrafts.ts           Filtragem, persistência e atualização do cache
-    get-helicopters-use-case.ts Lê o cache
+    save-aircrafts.ts           Pipeline principal de ingestão + disparo de ruído
+    get-noise-districts-use-case.ts
+    get-helicopters-use-case.ts
     get-today-aircrafts-use-case.ts
     get-aircraft-history-use-case.ts
     get-aircraft-export-use-case.ts
     get-aircraft-route-use-case.ts
     factory/                    Wiring de dependências
   lib/
-    aircraft-cache.ts           Array de módulo (LiveAircraft[]) — cache in-memory
-    helicopter-registry.ts      Carrega anac-registry.json no startup
-  controllers/
-    get-helicopters.ts          GET /aircrafts
-    get-today-aircrafts.ts      GET /aircrafts/today
-    get-aircraft-history.ts     GET /aircrafts/history
-    get-aircraft-export.ts      GET /aircrafts/export
-    get-aircraft-route.ts       GET /aircrafts/:icao/route
-    validators.ts               Regex e helpers de validação de parâmetros
-  repositories/db/aircrafts.ts  Queries Prisma (findByDate, findRoute, savePosition…)
-  entities/models/              Interfaces TypeScript (AircraftRaw, AircraftDB…)
-  config/database.ts            Instância do Prisma Client
+    aircraft-cache.ts           Cache in-memory (LiveAircraft[])
+    helicopter-registry.ts      Carrega anac_registry do banco na inicialização
+    noise-model.ts              ISO 9613-2: noiseRadiusM, overlapFraction, effectiveAltFt
+    sector-grid.ts              Grid de setores + computeDistrictExposure + loadSectorGrid
+  utils/
+    scheduler.ts                Loop de polling + normalizadores (normalizeFR24, mergeAircraft)
+    cleanup.ts                  Limpeza diária de positions; mensal de daily_flight
+    brt.ts                      Helpers BRT (brtDateString, brtMidnightCutoff, brtMonthStart)
+    csv.ts                      Serialização CSV com BOM UTF-8
+  controllers/                  Um arquivo por rota
+  __tests__/                    Testes Jest
+worker/
+  adsb-proxy.js                 Cloudflare Worker (não usado em produção)
 ```
 
 ---
@@ -114,16 +151,27 @@ Copie `backend/.env.example` para `backend/.env`:
 | `DATABASE_URL` | — | Connection string Prisma (pooler) |
 | `DIRECT_URL` | — | Connection string direta (migrations) |
 | `PORT` | `3000` | Porta do servidor Express |
-| `DUMP1090_HOST` | — | URL do feed ADS-B |
-| `POLL_INTERVAL_MS` | `5000` | Intervalo de coleta em ms |
-| `CORS_ORIGIN` | `*` | Origem permitida pelo CORS |
+| `DUMP1090_HOST` | — | URL da fonte ADS-B primária |
+| `DUMP1090_HOST_2` | `""` | URL da fonte ADS-B secundária (opcional) |
+| `DUMP1090_HOST_3` | `""` | URL da fonte ADS-B terciária (opcional) |
+| `POLL_INTERVAL_MS` | `5000` | Intervalo de coleta em ms (produção: `30000`) |
+| `CORS_ORIGIN` | `""` | Origem permitida pelo CORS |
+| `FR24_TOKEN` | `""` | Token Bearer para a API FlightRadar24 |
+| `ADSB_LOL_KEY` | `""` | Token para adsb.lol (opcional) |
+| `BLOCKED_CALLSIGNS` | `""` | CSV de matrículas a suprimir (ex.: `PRPUB,PSGER`) |
+
+Credenciais nunca devem ser commitadas — configure via variáveis de ambiente da plataforma.
 
 ---
 
 ## Comandos
 
 ```bash
-npm run dev    # nodemon com hot-reload
-npm run build  # tsc → dist/
-npm start      # node dist/server.js
+npm run dev              # nodemon com hot-reload
+npm run build            # tsc → dist/
+npm start                # node dist/server.js
+npm test                 # jest
+npm run db:migrate       # prisma migrate dev
+npm run db:generate      # regenera Prisma client após mudanças no schema
+npm run registry:build   # reconstrói registro ANAC a partir do CSV
 ```
