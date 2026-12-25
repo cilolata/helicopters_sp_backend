@@ -105,7 +105,7 @@ Todas as queries por data convertem para UTC: `BRT 00:00` = `UTC 03:00` do mesmo
 
 ## Modelo de ruído
 
-ISO 9613-2, `L_REF = 90 dB(A)` a 100 m, `α = 1,9 dB/km` (conservador — superestima raios). Em `src/lib/noise-model.ts`:
+ISO 9613-2, `L_REF = 86 dB(A)` a 100 m (média AW109/AW139/AS350), `α = 3,5 dB/km` (ISO 9613-1, condições SP). Em `src/lib/noise-model.ts`:
 
 - `noiseRadiusM(altFt, targetDb)` — raio horizontal (m) por bisseção (50 iter.).
 - `overlapFraction(d, r1, r2)` — fração de área de lente; elimina falsos-zeros nos bordos do setor.

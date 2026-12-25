@@ -25,7 +25,7 @@ Express + TypeScript backend. Polls up to three live flight data sources in para
 1. `src/utils/scheduler.ts` runs `SaveAircraftUseCase` on startup and every `POLL_INTERVAL_MS` (default 5 s; production: 30 s), with a skip-if-running guard and 25 s fetch timeout.
 2. `DUMP1090_HOST` is the **primary** source; `DUMP1090_HOST_2` and `DUMP1090_HOST_3` are backups. The primary is fetched first. Backups are only activated (in parallel, then merged by `mergeAircraft()`) when the primary returns zero results — e.g. when it is rate-limited, offline, or in backoff. `mergeAircraft()` deduplicates by ICAO hex (lowercase) and keeps the entry with more ADS-B messages.
 3. `scheduler.ts` normalizes each source's response before merging:
-   - **FR24 format** (`{ data: [...] }`) — detected via `Array.isArray(data.data)`, converted by `normalizeFR24()`. Uses `reg` (aircraft registration) as `flight` so ANAC registry matching works. Units already in ft/kt/ft-per-min.
+   - **FR24 format** (`{ data: [...] }`) — detected via `Array.isArray(data.data)`, converted by `normalizeFR24()`. Uses `f.reg?.trim() || f.callsign?.trim()` as `flight` so ANAC registry matching works. Units already in ft/kt/ft-per-min.
    - **dump1090 / adsb.fi format** (`{ aircraft: [...] }` or `{ ac: [...] }`) — passed through as-is.
 4. `SaveAircraftUseCase` (`src/use-cases.ts/save-aircrafts.ts`):
    - Accepts a `Dump1090Response` (scheduler extracts `response.aircraft ?? response.ac`).
@@ -37,7 +37,7 @@ Express + TypeScript backend. Polls up to three live flight data sources in para
      - `SP_STATE_BOUNDS` (lat −25.32…−19.78, lon −53.11…−44.16) — aircraft outside the state of São Paulo are discarded; they never reach the cache.
      - `SP_CITY_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — São Paulo municipality aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel) and tagged `city='SP'`. Aircraft that pass BR + SP_STATE but fail SP_CITY get `savePosition` only (no `daily_flight`) and are cached with `city='SP_STATE'`.
    - `GET /aircrafts` filters the cache to `city === 'SP'` before returning (see `get-helicopters-use-case.ts`).
-5. `src/utils/cleanup.ts` runs nightly at BRT midnight (UTC 03:00) via a self-rescheduling `setTimeout`. Each run deletes: (a) `Position` records older than the current BRT day, and (b) `DailyFlight` records whose `flight_date` falls before the first day of the current BRT month. History is therefore limited to the current calendar month.
+5. `src/utils/cleanup.ts` runs nightly at BRT midnight (UTC 03:00) via a self-rescheduling `setTimeout`. Each run deletes: (a) `Position` records older than the current BRT day, (b) `DailyFlight` records whose `flight_date` falls before the first day of the current BRT month, and (c) `NoiseDailyDistrict` records before the same BRT month start. History is therefore limited to the current calendar month.
 
 ### ANAC registry
 

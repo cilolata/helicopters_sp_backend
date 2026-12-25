@@ -198,9 +198,9 @@ ISO 9613-2, campo livre, fonte pontual:
 
 | Constante | Valor | Descrição |
 |-----------|-------|-----------|
-| `L_REF_DB` | 90 dB(A) | Nível de referência a `D_REF_M` de distância inclinada |
+| `L_REF_DB` | 86 dB(A) | Média AW109/AW139/AS350 em SP com correção de diretividade |
 | `D_REF_M` | 100 m | Distância de referência (slant) |
-| `ALPHA_DBK` | 1.9 dB/km | Absorção atmosférica (limite inferior intencional — superestima raios) |
+| `ALPHA_DBK` | 3.5 dB/km | Absorção atmosférica ISO 9613-1 (25 °C, 70 % UR, faixa 500–2000 Hz) |
 | `SP_MSL_M` | 760 m | Elevação média do terreno de SP acima do MSL |
 | `HELIPAD_ALT_FT` | ≈ 2592 ft | Altitude de fallback (30 m AGL sobre SP) — representa operação em rooftop |
 | `SECTOR_R` | 134 m | Raio médio de um setor censitário em SP: √(1,521 km² / 26 889 / π) |
