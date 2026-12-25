@@ -1,6 +1,7 @@
 import type { AircraftRaw, Dump1090Response } from "../entities/models/aircraft.interface";
 import { env } from "../env";
 import type { LiveAircraft } from "../lib/aircraft-cache";
+import { HELICOPTER_TYPE_CODES } from "../lib/helicopter-types";
 import { computeDistrictExposure, getDistricts } from "../lib/sector-grid";
 import type { INoiseDistrictsRepository } from "../repositories/noise-districts.repository.interface";
 import type { IWriteAircraftsRepository } from "../repositories/write-aircrafts.repository.interface";
@@ -84,8 +85,12 @@ export class SaveAircraftUseCase {
     return ac.lat! >= bounds.minLat && ac.lat! <= bounds.maxLat && ac.lon! >= bounds.minLon && ac.lon! <= bounds.maxLon;
   }
 
-  private isValid(ac: AircraftRaw): boolean {
-    return !!ac.hex && ac.lat != null && ac.lon != null && (ac.messages ?? 0) >= 1;
+  private hasPosition(ac: AircraftRaw): boolean {
+    return ac.lat != null && ac.lon != null;
+  }
+
+  private hasIdentity(ac: AircraftRaw): boolean {
+    return !!ac.hex;
   }
 
   private async persistNoiseExposure(accepted: AcceptedAircraft[], brtDate: string): Promise<void> {
@@ -107,14 +112,20 @@ export class SaveAircraftUseCase {
     const list = response.aircraft ?? response.ac ?? [];
     for (const ac of list) {
       if (ac.on_ground != null && ac.ground == null) ac.ground = ac.on_ground;
-      if (!this.isValid(ac)) continue;
-      if (ac.ground) continue;
+      if (!this.hasIdentity(ac)) continue;
 
       const callsign = ac.flight ? normalizeCallsign(ac.flight) : "";
       const reg = ac.r ? normalizeCallsign(ac.r) : "";
       const isKnownHeli = (callsign && this.registry.has(callsign)) || (reg && this.registry.has(reg));
-      const isHelicopter = isKnownHeli || ac.category === "A7";
+      const isKnownType = !!ac.t && HELICOPTER_TYPE_CODES.has(ac.t.trim().toUpperCase());
+      const isHelicopter = isKnownHeli || isKnownType || ac.category === "A7";
       if (!isHelicopter) continue;
+
+      // Para aeronaves identificadas só por A7 ou tipo ICAO (sem matrícula ANAC),
+      // exige pelo menos 1 msg para evitar fantasmas de ADS-B
+      if (!isKnownHeli && (ac.messages ?? 0) < 1) continue;
+      // Sem posição não há o que renderizar
+      if (!this.hasPosition(ac)) continue;
       if (SaveAircraftUseCase.BLOCKED_CALLSIGNS.has(callsign)) continue;
 
       if (!this.isInBounds(ac, SaveAircraftUseCase.BR_BOUNDS)) continue;

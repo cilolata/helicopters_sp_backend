@@ -61,14 +61,31 @@ describe("SaveAircraftUseCase — filtragem de helicópteros", () => {
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
 
-  it("rejeita aeronave em solo (ground = true)", async () => {
-    await useCase.execute(makeResponse({ ground: true }));
+  it("aceita aeronave sem matrícula ANAC mas com tipo ICAO de helicóptero (ex: A139)", async () => {
+    await useCase.execute(makeResponse({ flight: "DESCONHECIDO", t: "A139" }));
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("aceita aeronave sem matrícula ANAC mas com tipo ICAO em minúsculo (ex: ec35)", async () => {
+    await useCase.execute(makeResponse({ flight: "DESCONHECIDO", t: "ec35" }));
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejeita aeronave com tipo ICAO de avião (ex: B738)", async () => {
+    await useCase.execute(makeResponse({ flight: "DESCONHECIDO", t: "B738", category: undefined }));
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
 
-  it("rejeita aeronave em solo (on_ground = true)", async () => {
+  it("aceita helicóptero em solo (ground = true) e marca on_ground=1", async () => {
+    await useCase.execute(makeResponse({ ground: true }));
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+    expect(getCache()[0].on_ground).toBe(1);
+  });
+
+  it("aceita helicóptero em solo (on_ground = true) e marca on_ground=1", async () => {
     await useCase.execute(makeResponse({ on_ground: true }));
-    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+    expect(getCache()[0].on_ground).toBe(1);
   });
 
   it("rejeita aeronave sem lat/lon", async () => {
@@ -81,8 +98,13 @@ describe("SaveAircraftUseCase — filtragem de helicópteros", () => {
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
 
-  it("rejeita aeronave com 0 mensagens ADS-B", async () => {
+  it("aceita helicóptero do registro ANAC com 0 mensagens ADS-B", async () => {
     await useCase.execute(makeResponse({ messages: 0 }));
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejeita aeronave apenas A7 (desconhecida) com 0 mensagens ADS-B", async () => {
+    await useCase.execute(makeResponse({ flight: null, r: null, category: "A7", messages: 0 }));
     expect(mockRepo.savePosition).not.toHaveBeenCalled();
   });
 
@@ -133,8 +155,8 @@ describe("SaveAircraftUseCase — filtragem de helicópteros", () => {
       ],
     };
     await useCase.execute(response);
-    expect(mockRepo.savePosition).toHaveBeenCalledTimes(2);
-    expect(getCache()).toHaveLength(2);
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(3);
+    expect(getCache()).toHaveLength(3);
   });
 
   it('usa fonte alternativa "ac" (formato adsb.fi)', async () => {
@@ -149,10 +171,11 @@ describe("SaveAircraftUseCase — filtragem de helicópteros", () => {
     expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
   });
 
-  it("rejeita dados FR24 com on_ground=true", async () => {
+  it("aceita dados FR24 com on_ground=true e marca on_ground=1", async () => {
     const response: Dump1090Response = { ac: [{ ...validHelicopter, on_ground: true }] };
     await useCase.execute(response);
-    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+    expect(getCache()[0].on_ground).toBe(1);
   });
 });
 
