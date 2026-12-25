@@ -9,9 +9,12 @@
  */
 
 // --- Noise propagation model (ISO 9613-2, free-field, point source) ---
-export const L_REF_DB  = 90    // dB(A) at D_REF_M slant distance
+// L_REF = 86 dB(A) @ 100 m: fleet average for AW109/AW139/AS350 mix in SP,
+// directivity-corrected. α = 3.5 dB/km: mid-range ISO 9613-1 for SP conditions
+// (25 °C, 70 % RH). Must stay in sync with frontend/src/utils/noiseUtils.ts.
+export const L_REF_DB  = 86    // dB(A) at D_REF_M slant distance
 export const D_REF_M   = 100   // reference slant distance (m)
-export const ALPHA_DBK = 1.9   // atmospheric absorption (dB/km)
+export const ALPHA_DBK = 3.5   // atmospheric absorption (dB/km)
 export const FEET_TO_M = 0.3048
 export const SP_MSL_M  = 760   // mean SP terrain elevation above MSL (m)
 

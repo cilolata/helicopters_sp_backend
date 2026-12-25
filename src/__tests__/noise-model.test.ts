@@ -7,23 +7,23 @@ import {
 } from '../lib/noise-model'
 
 describe('noiseRadiusM', () => {
-  it('noiseRadiusM(HELIPAD_ALT_FT, 60) ≈ 2060 m (±10 m)', () => {
+  it('noiseRadiusM(HELIPAD_ALT_FT, 60) ≈ 1253 m (±15 m)', () => {
     const r = noiseRadiusM(HELIPAD_ALT_FT, 60)
-    expect(r).toBeGreaterThan(2050)
-    expect(r).toBeLessThan(2070)
+    expect(r).toBeGreaterThan(1238)
+    expect(r).toBeLessThan(1268)
   })
 
-  it('noiseRadiusM(HELIPAD_ALT_FT, 70) ≈ 848 m (±10 m)', () => {
+  it('noiseRadiusM(HELIPAD_ALT_FT, 70) ≈ 530 m (±15 m)', () => {
     const r = noiseRadiusM(HELIPAD_ALT_FT, 70)
-    expect(r).toBeGreaterThan(838)
-    expect(r).toBeLessThan(858)
+    expect(r).toBeGreaterThan(515)
+    expect(r).toBeLessThan(545)
   })
 
   it('noiseRadiusM(HELIPAD_ALT_FT, 80) > 0 (helicóptero baixo ainda alcança 80 dB no solo)', () => {
-    // HELIPAD_ALT_FT ≈ 2592 ft = ~30 m AGL; R80 ≈ 299 m
+    // HELIPAD_ALT_FT ≈ 2592 ft = ~30 m AGL; R80 ≈ 190 m
     const r = noiseRadiusM(HELIPAD_ALT_FT, 80)
-    expect(r).toBeGreaterThan(250)
-    expect(r).toBeLessThan(350)
+    expect(r).toBeGreaterThan(175)
+    expect(r).toBeLessThan(205)
   })
 
   it('monotônico: R80 < R70 < R60 a HELIPAD_ALT_FT', () => {
@@ -38,14 +38,14 @@ describe('noiseRadiusM', () => {
     expect(noiseRadiusM(3500, 80)).toBe(0)
   })
 
-  it('noiseRadiusM(10000, 60) === 0 (~3048 m AGL — acima do alcance de 60 dB no solo em SP)', () => {
-    // aglM = 10000*0.3048 - 760 ≈ 2288 m; slantLp(2288) ≈ 58.7 dB < 60
+  it('noiseRadiusM(10000, 60) === 0 (~2288 m AGL — acima do alcance de 60 dB com α=3.5 dB/km)', () => {
+    // aglM = 10000*0.3048 - 760 ≈ 2288 m; slantLp(2288) ≈ 51 dB < 60
     expect(noiseRadiusM(10000, 60)).toBe(0)
   })
 
-  it('noiseRadiusM(9000, 60) > 0 (ainda abaixo do limiar de alcance a ~1983 m AGL)', () => {
-    // aglM = 9000*0.3048 - 760 ≈ 1983 m; slantLp(1983) ≈ 60.5 dB > 60
-    expect(noiseRadiusM(9000, 60)).toBeGreaterThan(0)
+  it('noiseRadiusM(5000, 60) > 0 (764 m AGL ainda dentro do alcance de 60 dB)', () => {
+    // aglM = 5000*0.3048 - 760 ≈ 764 m; slantLp(764) ≈ 66 dB > 60
+    expect(noiseRadiusM(5000, 60)).toBeGreaterThan(0)
   })
 
   it('altitude AGL ≤ 0 → retorna 0', () => {

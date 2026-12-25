@@ -102,11 +102,13 @@ describe('computeDistrictExposure — peakResidents60/70/80', () => {
     expect(d0.peakResidents70).toBeLessThanOrEqual(1000)
   })
 
-  it('invariante de banda: peakResidents60 ≥ peakResidents70 ≥ peakResidents80 > 0', () => {
-    // R60 ≈ 2060 m abrange setores 0 (0 m) + 1 (~1572 m); R70 ≈ 848 m abrange só setor 0
+  it('invariante de banda: peakResidents60 ≥ peakResidents70 ≥ peakResidents80 ≥ 0', () => {
+    // Com os parâmetros atuais (L_REF=86, α=3.5) os três raios (R60≈1253 m,
+    // R70≈530 m, R80≈190 m) abrangem o setor 0 (groundM=0) completamente —
+    // overlapFraction=1 nas três bandas → peaks iguais. O invariante ≥ sempre vale.
     const ac = { lat: -23.55, lon: -46.63, altitude: undefined }
     const d0 = computeDistrictExposure([ac], POLL).get(0)!
-    expect(d0.peakResidents60).toBeGreaterThan(d0.peakResidents70)
+    expect(d0.peakResidents60).toBeGreaterThanOrEqual(d0.peakResidents70)
     expect(d0.peakResidents70).toBeGreaterThanOrEqual(d0.peakResidents80)
     expect(d0.peakResidents80).toBeGreaterThan(0)
   })
