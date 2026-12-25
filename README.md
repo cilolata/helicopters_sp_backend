@@ -54,9 +54,8 @@ Normalização por formato:
 | GET | `/aircrafts` | 10 req / 10 s | Helicópteros ao vivo (cache) — só município SP |
 | GET | `/aircrafts/today` | 30 req / 60 s | Voos do dia (BRT) |
 | GET | `/aircrafts/history?date=YYYY-MM-DD` | 30 req / 60 s | Voos de uma data BRT |
-| GET | `/aircrafts/export?date=YYYY-MM-DD` | 30 req / 60 s | Export com última posição (para PDF) |
+| GET | `/aircrafts/noise/districts?date=YYYY-MM-DD` | 30 req / 60 s | Exposição a ruído por distrito (padrão: dia BRT atual), ordenado por `max_residents70 DESC` |
 | GET | `/aircrafts/:icao/route` | 30 req / 60 s | Trail do dia do ICAO (até 2 000 pontos) |
-| GET | `/noise-districts?date=YYYY-MM-DD` | 30 req / 60 s | Exposição a ruído por distrito (padrão: dia BRT atual), ordenado por `max_residents70 DESC` |
 
 ---
 
@@ -159,6 +158,7 @@ Copie `backend/.env.example` para `backend/.env`:
 | `FR24_TOKEN` | `""` | Token Bearer para a API FlightRadar24 |
 | `ADSB_LOL_KEY` | `""` | Token para adsb.lol (opcional) |
 | `BLOCKED_CALLSIGNS` | `""` | CSV de matrículas a suprimir (ex.: `PRPUB,PSGER`) |
+| `API_KEY` | `""` | Chave de autenticação obrigatória para todas as rotas (opcional; se ausente, sem autenticação) |
 
 Credenciais nunca devem ser commitadas — configure via variáveis de ambiente da plataforma.
 
