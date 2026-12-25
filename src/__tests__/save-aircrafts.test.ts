@@ -216,6 +216,40 @@ describe("SaveAircraftUseCase — categoria ADS-B A7", () => {
   });
 });
 
+describe("SaveAircraftUseCase — campo `r` (matrícula enriquecida)", () => {
+  let useCase: SaveAircraftUseCase;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useCase = new SaveAircraftUseCase(mockRepo, testRegistry, undefined, updateCache);
+  });
+
+  it("aceita aeronave com matrícula ANAC no campo r quando flight está ausente", async () => {
+    await useCase.execute({ ac: [{ ...validHelicopter, flight: null, r: "PP-AIS" }] });
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("aceita aeronave com matrícula ANAC no campo r quando flight é callsign de operadora desconhecido", async () => {
+    await useCase.execute({ ac: [{ ...validHelicopter, flight: "HYB002", r: "PP-DUM" }] });
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("normaliza campo r com hífen (PP-AIS = PPAIS)", async () => {
+    await useCase.execute({ ac: [{ ...validHelicopter, flight: null, r: "PP-AIS" }] });
+    expect(mockRepo.savePosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejeita aeronave com r fora do registro ANAC e flight também fora", async () => {
+    await useCase.execute({ ac: [{ ...validHelicopter, flight: "DESCONHECIDO", r: "PS-XYZ" }] });
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+  });
+
+  it("rejeita aeronave sem flight e sem r", async () => {
+    await useCase.execute({ ac: [{ ...validHelicopter, flight: null, r: null }] });
+    expect(mockRepo.savePosition).not.toHaveBeenCalled();
+  });
+});
+
 describe("SaveAircraftUseCase — injeção de cacheUpdate", () => {
   it("chama a função cacheUpdate injetada com o array de aeronaves ao vivo", async () => {
     const cacheUpdate = jest.fn();

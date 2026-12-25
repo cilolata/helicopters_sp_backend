@@ -47,9 +47,9 @@ describe("normalizeFR24", () => {
     expect(result[0].flight).toBe("AFR001");
   });
 
-  it("marca on_ground=true quando alt é 0", () => {
+  it("não marca on_ground=true quando alt é 0 (altitude válida)", () => {
     const result = normalizeFR24({ data: [{ ...validFR24Entry, alt: 0 }] });
-    expect(result[0].on_ground).toBe(true);
+    expect(result[0].on_ground).toBe(false);
   });
 
   it("marca on_ground=true quando alt é null", () => {
@@ -86,7 +86,7 @@ describe("normalizeFR24", () => {
       data: [
         validFR24Entry,
         { ...validFR24Entry, hex: "ABC001", lat: null },
-        { ...validFR24Entry, hex: "ABC002", alt: 0 },
+        { ...validFR24Entry, hex: "ABC002", alt: null },
       ],
     });
     expect(result).toHaveLength(2);

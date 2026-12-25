@@ -111,7 +111,8 @@ export class SaveAircraftUseCase {
       if (ac.ground) continue;
 
       const callsign = ac.flight ? normalizeCallsign(ac.flight) : "";
-      const isKnownHeli = callsign ? this.registry.has(callsign) : false;
+      const reg = ac.r ? normalizeCallsign(ac.r) : "";
+      const isKnownHeli = (callsign && this.registry.has(callsign)) || (reg && this.registry.has(reg));
       const isHelicopter = isKnownHeli || ac.category === "A7";
       if (!isHelicopter) continue;
       if (SaveAircraftUseCase.BLOCKED_CALLSIGNS.has(callsign)) continue;

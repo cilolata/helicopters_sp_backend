@@ -26,7 +26,7 @@ export function normalizeFR24(data: { data: any[] }): AircraftRaw[] {
       lat: f.lat as number,
       lon: f.lon as number,
       alt_baro: f.alt ?? null,
-      on_ground: f.alt == null || f.alt === 0,
+      on_ground: f.alt == null,
       gs: f.gspeed ?? null,
       track: f.track ?? null,
       vert_rate: f.vspeed ?? null,
