@@ -22,26 +22,26 @@ Express + TypeScript backend. Polls up to three live flight data sources in para
 
 ### Data flow
 
-1. `src/utils/scheduler.ts` runs `SaveAircraftUseCase` on startup and every `POLL_INTERVAL_MS` (default 30s), with a skip-if-running guard and 25s fetch timeout.
+1. `src/utils/scheduler.ts` runs `SaveAircraftUseCase` on startup and every `POLL_INTERVAL_MS` (default 5 s; production: 30 s), with a skip-if-running guard and 25 s fetch timeout.
 2. `DUMP1090_HOST` is the **primary** source; `DUMP1090_HOST_2` and `DUMP1090_HOST_3` are backups. The primary is fetched first. Backups are only activated (in parallel, then merged by `mergeAircraft()`) when the primary returns zero results — e.g. when it is rate-limited, offline, or in backoff. `mergeAircraft()` deduplicates by ICAO hex (lowercase) and keeps the entry with more ADS-B messages.
 3. `scheduler.ts` normalizes each source's response before merging:
    - **FR24 format** (`{ data: [...] }`) — detected via `Array.isArray(data.data)`, converted by `normalizeFR24()`. Uses `reg` (aircraft registration) as `flight` so ANAC registry matching works. Units already in ft/kt/ft-per-min.
    - **dump1090 / adsb.fi format** (`{ aircraft: [...] }` or `{ ac: [...] }`) — passed through as-is.
 4. `SaveAircraftUseCase` (`src/use-cases.ts/save-aircrafts.ts`):
-   - Accepts the unified `AircraftRaw[]` shape.
+   - Accepts a `Dump1090Response` (scheduler extracts `response.aircraft ?? response.ac`).
    - Discards aircraft that are on ground, missing hex/lat/lon, or with fewer than 1 ADS-B message.
-   - **Classification**: looks up normalized callsign (uppercased, hyphens stripped) in `helicopterRegistry` (ANAC registry). Only aircraft whose registration matches a registry entry, or with ADS-B category `A7`, are kept.
-   - Police aircraft and entries in `BLOCKED_CALLSIGNS` are silently dropped.
+   - **Classification**: looks up normalized callsign (uppercased, hyphens stripped) in `helicopterRegistry` — a `Set<string>` of registrations loaded from the `anac_registry` DB table. Only aircraft whose registration matches a registry entry, or with ADS-B category `A7`, are kept.
+   - Entries in `BLOCKED_CALLSIGNS` are silently dropped.
    - **Geographic filter (three levels)**:
      - `BR_BOUNDS` (lat −33.75…5.27, lon −73.99…−28.85) — aircraft outside Brazil are discarded entirely.
      - `SP_STATE_BOUNDS` (lat −25.32…−19.78, lon −53.11…−44.16) — aircraft outside the state of São Paulo are discarded; they never reach the cache.
-     - `SP_CITY_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — only São Paulo municipality aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel) and tagged `city='SP'`.
-   - Aircraft that pass BR + SP_STATE but fail SP_CITY are saved to positions only (no `daily_flight`) and cached with `city='SP_STATE'`. `GET /aircrafts` filters the cache to `city === 'SP'` before returning (see `get-helicopters-use-case.ts`).
-5. `src/utils/cleanup.ts` runs nightly at BRT midnight (UTC 03:00) via a self-rescheduling `setTimeout`. Each run deletes: (a) positions older than the current BRT day, and (b) `daily_flights` records whose `flight_date` falls before the first day of the current BRT month. History is therefore limited to the current calendar month.
+     - `SP_CITY_BOUNDS` (lat −24.01…−23.356, lon −46.826…−46.365) — São Paulo municipality aircraft are written to DB (`savePosition` + `saveDailyFlight` + `saveAircraft` in parallel) and tagged `city='SP'`. Aircraft that pass BR + SP_STATE but fail SP_CITY get `savePosition` only (no `daily_flight`) and are cached with `city='SP_STATE'`.
+   - `GET /aircrafts` filters the cache to `city === 'SP'` before returning (see `get-helicopters-use-case.ts`).
+5. `src/utils/cleanup.ts` runs nightly at BRT midnight (UTC 03:00) via a self-rescheduling `setTimeout`. Each run deletes: (a) `Position` records older than the current BRT day, and (b) `DailyFlight` records whose `flight_date` falls before the first day of the current BRT month. History is therefore limited to the current calendar month.
 
 ### ANAC registry
 
-Loaded at startup from the `anac_registry` table in the database. Maps normalized registration (uppercased, no hyphens) → `{ owner, model, operator }`. Populated via `npm run registry:build` from the official ANAC CSV. Tests inject a small in-memory fixture instead.
+Loaded at startup from the `anac_registry` table in the database into a `Set<string>` of normalized registrations (uppercased, hyphens stripped). Used as a membership test in `SaveAircraftUseCase`. Populated via `npm run registry:build` from the official ANAC CSV. Tests inject a small in-memory `Set` fixture instead.
 
 ### API routes
 
@@ -50,17 +50,19 @@ Loaded at startup from the `anac_registry` table in the database. Maps normalize
 | `GET /aircrafts` | 10 req/10s | Live helicopters (in-memory cache) — returns only aircraft with `city='SP'` (São Paulo municipality) |
 | `GET /aircrafts/today` | 30 req/60s | All aircraft seen today (BRT day) |
 | `GET /aircrafts/history?date=YYYY-MM-DD` | 30 req/60s | Aircraft seen on a given BRT day |
+| `GET /aircrafts/noise/districts?date=YYYY-MM-DD` | 30 req/60s | Noise exposure by district (default: current BRT day), ordered by `max_residents70 DESC` |
 | `GET /aircrafts/:icao/route` | 30 req/60s | Position trail since BRT midnight |
 
-All routes use `express-rate-limit`. The app sets `trust proxy 1` for the Render reverse proxy.
+All routes use `express-rate-limit`. Optional `API_KEY` env var enables `X-Api-Key` authentication on all routes. The app sets `trust proxy 1` for the Render reverse proxy.
 
 ### Database (Prisma)
 
 Schema in `prisma/schema.prisma`. Key models:
-- **`aircraft`** — one row per ICAO hex. PK: `icao_hex`. Index on `last_seen DESC`.
-- **`positions`** — append-only position trail. Cleaned nightly (older than current BRT day).
-- **`daily_flights`** — one row per aircraft per BRT day per city. Gap > 15 min creates a new record. Cleaned nightly — records from previous months are deleted. Used for history queries.
-- **`anac_registry`** — ANAC helicopter registry. Loaded once at startup.
+- **`Aircraft`** — one row per ICAO hex. PK: `icao_hex`. Index on `last_seen DESC`.
+- **`Position`** — append-only position trail. Cleaned nightly (older than current BRT day). Written for all SP_STATE aircraft (not just municipality).
+- **`DailyFlight`** (table: `daily_flights`) — one row per aircraft per BRT day per city. Stores `first_seen`, `last_seen`, `last_lat/lon/alt`. Gap > 15 min creates a new record. Cleaned monthly (previous months deleted). Used for history queries. Written only for `city='SP'` aircraft.
+- **`AnacRegistry`** — ANAC helicopter registry. Loaded once at startup into a `Set<string>`.
+- **`NoiseDailyDistrict`** (table: `noise_daily_districts`) — cumulative noise exposure per district per BRT day. PK: `(flight_date, district_code)`. Also stores `district_name`, `sec60/70/80`, `person_sec70`, `updated_at`. `max_residents60/70/80` updated via `GREATEST` — never decreases.
 
 All timezone math: BRT = UTC−3. BRT midnight = UTC 03:00.
 
@@ -73,23 +75,44 @@ src/
   env/index.ts                   # Typed env — all process.env access goes here
   config/database.ts             # Prisma client singleton
   entities/models/               # TypeScript interfaces: AircraftRaw, AircraftDB, Dump1090Response
+  middlewares/
+    api-key.ts                   # X-Api-Key auth (enabled only when API_KEY env var is set)
   repositories/
     aircrafts.repository.interface.ts
-    db/aircrafts.ts              # Prisma implementation
+    noise-districts.repository.interface.ts  # INoiseDistrictsRepository
+    db/
+      aircrafts.ts               # Prisma implementation
+      noise-districts.ts         # INSERT … ON CONFLICT DO UPDATE SET max_residents = GREATEST(…)
   use-cases.ts/                  # Business logic (directory name ends in .ts — do not rename)
-    save-aircrafts.ts            # Main ingest pipeline
+    save-aircrafts.ts            # Main ingest pipeline + noise exposure dispatch
+    get-helicopters-use-case.ts
+    get-today-aircrafts-use-case.ts
+    get-aircraft-history-use-case.ts
+    get-aircraft-route-use-case.ts
+    get-noise-districts-use-case.ts
     factory/                     # Wires use cases with repository + registry
   lib/
     aircraft-cache.ts            # In-memory LiveAircraft[] (updateCache / getCache)
-    helicopter-registry.ts       # Loads ANAC registry from DB at startup
+    helicopter-registry.ts       # Loads ANAC registry from DB at startup → Set<string>
+    noise-model.ts               # ISO 9613-2: noiseRadiusM, overlapFraction, effectiveAltFt, SECTOR_R
+    sector-grid.ts               # 26 889-sector grid + computeDistrictExposure + loadSectorGrid
   utils/
     scheduler.ts                 # Polling loop + response normalizers (normalizeFR24, normalizeResponse, mergeAircraft — exported)
-    cleanup.ts                   # Nightly position cleanup
+    cleanup.ts                   # Nightly position + monthly daily_flight cleanup
     brt.ts                       # BRT timezone helpers (brtDateString, brtMidnightCutoff, brtMonthStart)
   __tests__/
     save-aircrafts.test.ts       # SaveAircraftUseCase unit tests (mocks repo + registry)
+    noise-districts-use-case.test.ts  # SaveAircraftUseCase + noiseRepo integration
+    get-noise-districts-use-case.test.ts
+    sector-grid.test.ts          # computeDistrictExposure invariants
+    noise-model.test.ts          # noiseRadiusM, effectiveAltFt, overlapFraction
+    controllers.test.ts          # All HTTP controllers
+    validators.test.ts           # parseDateParam, parseCityParam, ICAO_RE, DATE_RE
     scheduler-normalizers.test.ts # normalizeFR24 + normalizeResponse unit tests
+    scheduler-guardrails.test.ts  # fetchSource: 403 backoff, 429, network errors
     aircrafts-repository.test.ts  # BRT helpers + repository query tests (mocks Prisma)
+    use-cases.test.ts            # Query use cases: delegation + default params
+    api-key.test.ts              # apiKeyMiddleware: missing key, wrong key, correct key
 worker/
   adsb-proxy.js                  # Cloudflare Worker — not currently used in production
   wrangler.toml
@@ -110,6 +133,7 @@ worker/
 | `FR24_TOKEN` | `""` | Bearer token for FlightRadar24 API |
 | `ADSB_LOL_KEY` | `""` | Bearer token for adsb.lol API (optional — works without key) |
 | `BLOCKED_CALLSIGNS` | `""` | CSV of registrations to suppress (e.g. `PRPUB,PSGER`) |
+| `API_KEY` | `""` | If set, all routes require `X-Api-Key: <value>` header |
 | `OPENSKY_USER` | `""` | OpenSky Network username (fallback, not used in production) |
 | `OPENSKY_PASS` | `""` | OpenSky Network password (fallback, not used in production) |
 
@@ -126,5 +150,6 @@ All three are free, require no key, and cover the São Paulo metro area with min
 ## Security notes
 
 - Body size capped at 10 kb (`express.json({ limit: '10kb' })`).
-- `BLOCKED_CALLSIGNS` and credentials must never be committed — set via platform env vars only.
+- `helmet` sets security headers on all responses.
+- `API_KEY`, `BLOCKED_CALLSIGNS`, and all credentials must never be committed — set via platform env vars only.
 - `trust proxy 1` is required on Render; remove it if deploying without a reverse proxy.

@@ -33,7 +33,7 @@ GET /aircrafts → retorna cache filtrado city === 'SP' (sem hit no banco por re
 
 ## Registro ANAC
 
-Carregado na inicialização do `anac_registry` **table** (PostgreSQL). Mapeia matrícula normalizada (uppercase, sem hífens) → `{ owner, model, operator }`. Populado via `npm run registry:build` a partir do CSV oficial ANAC. Atualizar o banco e reiniciar o servidor é suficiente para incluir novas matrículas.
+Carregado na inicialização da tabela `anac_registry` (PostgreSQL) em um `Set<string>` de matrículas normalizadas (uppercase, sem hífens). Usado como teste de pertencimento em `SaveAircraftUseCase`. Populado via `npm run registry:build` a partir do CSV oficial ANAC. Atualizar o banco e reiniciar o servidor é suficiente para incluir novas matrículas.
 
 ---
 
@@ -67,22 +67,35 @@ aircraft                               positions
 icao_hex      VARCHAR(6)   PK          id          SERIAL  PK
 first_seen    TIMESTAMPTZ              icao_hex    VARCHAR(6)
 last_seen     TIMESTAMPTZ  ← índice    lat         FLOAT
-last_callsign VARCHAR(10)              lon         FLOAT
-last_squawk   VARCHAR(4)               altitude    INT
-operator      VARCHAR(200)             captured_at TIMESTAMPTZ ← índice
-owner         VARCHAR(200)                         (icao_hex, captured_at DESC)
-model         VARCHAR(100)
+last_callsign VARCHAR(10)?             lon         FLOAT
+last_squawk   VARCHAR(4)?              altitude    INT?
+                                       captured_at TIMESTAMPTZ ← índice
+                                                   (icao_hex, captured_at DESC)
 
-daily_flight                           noise_daily_district
+anac_registry                          daily_flights
 ──────────────────────────────         ──────────────────────────────
-id            SERIAL  PK               flight_date  DATE    ┐ PK composta
-icao_hex      VARCHAR(6)               district_code TEXT   ┘
-flight_date   DATE                     sec60/70/80  INT     (segundos acumulados)
-city          VARCHAR(10)              person_sec70 FLOAT   (dose cumulativa)
-                                       max_residents60/70/80 INT (pico — via GREATEST)
+registration  VARCHAR(8)   PK          id          SERIAL  PK
+                                       icao_hex    VARCHAR(6)
+                                       flight_date VARCHAR(10)
+                                       city        VARCHAR(2)  default 'SP'
+                                       first_seen  TIMESTAMPTZ
+                                       last_seen   TIMESTAMPTZ
+                                       last_lat    FLOAT?
+                                       last_lon    FLOAT?
+                                       last_alt    INT?
+
+noise_daily_districts  — PK (flight_date, district_code)
+──────────────────────────────────────────────────────────
+flight_date      VARCHAR(10)
+district_code    VARCHAR(16)
+district_name    TEXT
+sec60/70/80      INT   default 0   (segundos acumulados na banda)
+person_sec70     FLOAT default 0   (dose cumulativa)
+max_residents60/70/80  INT default 0   (pico histórico — via GREATEST, nunca regride)
+updated_at       TIMESTAMPTZ @updatedAt
 ```
 
-`positions` é append-only. Limpas diariamente (anterior ao dia BRT atual). `daily_flight` é limpo mensalmente (meses anteriores). `noise_daily_district.max_residents*` nunca regride — atualizado via `INSERT ... ON CONFLICT DO UPDATE SET max_residents70 = GREATEST(...)`.
+`positions` é append-only; limpa diariamente (anterior ao dia BRT atual). `daily_flights` é limpo mensalmente (meses anteriores). `noise_daily_districts.max_residents*` nunca regride — atualizado via `INSERT ... ON CONFLICT DO UPDATE SET max_residents70 = GREATEST(...)`.
 
 ### Timezone BRT
 

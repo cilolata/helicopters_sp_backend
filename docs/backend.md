@@ -32,6 +32,8 @@ src/
   env/index.ts                  # todas as variáveis de ambiente tipadas
   config/database.ts            # singleton Prisma
   entities/models/              # interfaces TypeScript: AircraftRaw, AircraftDB, Dump1090Response
+  middlewares/
+    api-key.ts                  # autenticação por X-Api-Key (opcional; ativado se API_KEY definida)
   repositories/
     aircrafts.repository.interface.ts
     noise-districts.repository.interface.ts   # INoiseDistrictsRepository
@@ -43,7 +45,6 @@ src/
     get-noise-districts-use-case.ts           # lê max_residents* ordenado por max_residents70 DESC
     get-aircraft-history-use-case.ts
     get-today-aircrafts-use-case.ts
-    get-aircraft-export-use-case.ts
     get-aircraft-route-use-case.ts
     get-helicopters-use-case.ts
     factory/                    # wiring: use cases ↔ repositório ↔ registro
@@ -56,7 +57,6 @@ src/
     scheduler.ts                # loop de polling + normalizadores de formato
     cleanup.ts                  # limpeza noturna de posições antigas
     brt.ts                      # helpers de fuso horário BRT (UTC-3)
-    csv.ts                      # serialização CSV com BOM UTF-8
   __tests__/                    # testes Jest
 worker/
   adsb-proxy.js                 # Cloudflare Worker (não usado em produção)
@@ -73,9 +73,8 @@ Todos os endpoints usam `express-rate-limit`. O app configura `trust proxy 1` pa
 | `GET` | `/aircrafts` | 10 req / 10 s | Helicópteros ao vivo (cache em memória, apenas município SP) |
 | `GET` | `/aircrafts/today` | 30 req / 60 s | Aeronaves vistas hoje (dia BRT) |
 | `GET` | `/aircrafts/history` | 30 req / 60 s | Aeronaves vistas em uma data BRT |
-| `GET` | `/aircrafts/export` | 30 req / 60 s | Histórico com última posição conhecida |
+| `GET` | `/aircrafts/noise/districts` | 30 req / 60 s | Exposição a ruído por distrito (dia BRT atual ou `?date=YYYY-MM-DD`) |
 | `GET` | `/aircrafts/:icao/route` | 30 req / 60 s | Trail de posições desde a meia-noite BRT |
-| `GET` | `/noise-districts` | 30 req / 60 s | Exposição a ruído por distrito (dia BRT atual ou `?date=YYYY-MM-DD`) |
 
 ### Parâmetros de query
 
@@ -140,10 +139,11 @@ Schema em `prisma/schema.prisma`.
    - **FR24** (`{ data: [...] }`) → `normalizeFR24()`: usa `reg` como `flight` para match no ANAC.
    - **dump1090/adsb.fi** (`{ aircraft: [...] }` ou `{ ac: [...] }`) → passagem direta.
 4. `SaveAircraftUseCase` descarta: em solo, sem hex/lat/lon, < 1 mensagem ADS-B, não listado no ANAC (a menos que categoria `A7`), bloqueado por `BLOCKED_CALLSIGNS`.
-5. Filtro geográfico em dois níveis:
+5. Filtro geográfico em três níveis:
    - `BR_BOUNDS` — fora do Brasil → descartado.
-   - `SP_BOUNDS` — dentro do município de SP → salvo no banco (`savePosition` + `saveDailyFlight` + `saveAircraft` em paralelo).
-   - Estado SP fora do município → apenas cache em memória (`city = 'SP_STATE'`).
+   - `SP_STATE_BOUNDS` — fora do estado de SP → descartado (não entra nem no cache).
+   - `SP_CITY_BOUNDS` — município de SP → `savePosition` + `saveDailyFlight` + `saveAircraft` + cache com `city='SP'`.
+   - Estado SP fora do município → `savePosition` apenas + cache com `city='SP_STATE'` (não aparece em `GET /aircrafts`).
 6. `cleanup.ts` deleta posições anteriores ao dia BRT atual, agendando-se via `setTimeout` para a próxima meia-noite BRT.
 
 ---
@@ -163,6 +163,7 @@ Schema em `prisma/schema.prisma`.
 | `FR24_TOKEN` | Não | Token Bearer para a API do FlightRadar24 |
 | `ADSB_LOL_KEY` | Não | Token para adsb.lol (funciona sem chave) |
 | `BLOCKED_CALLSIGNS` | Não | CSV de matrículas a suprimir |
+| `API_KEY` | Não | Chave de autenticação (`X-Api-Key` header); se ausente, todas as rotas ficam abertas |
 
 > Nunca commite os valores dessas variáveis. Configure via variáveis de ambiente da plataforma.
 
@@ -281,7 +282,7 @@ Cobertura por arquivo de teste:
 | `scheduler-normalizers.test.ts` | `normalizeFR24` e `normalizeResponse` |
 | `scheduler-guardrails.test.ts` | `fetchSource`: 403 permanente, 429 backoff, erros de rede, sucesso |
 | `use-cases.test.ts` | Use cases de consulta: delegação e parâmetros padrão |
-| `csv.test.ts` | `escapeCSV` e `buildExportCSV` |
+| `api-key.test.ts` | Middleware `apiKeyMiddleware`: ausência de chave, chave inválida, chave correta |
 
 ---
 
