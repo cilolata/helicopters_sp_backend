@@ -7,6 +7,7 @@ if (isProduction && !corsOrigin) {
 
 export const env = {
   port:           parseInt(process.env.PORT             || "3000"),
+  apiKey:         process.env.API_KEY ?? "",
   pollIntervalMs: parseInt(process.env.POLL_INTERVAL_MS || "5000"),
   dump1090Urls: [
     process.env.DUMP1090_HOST,

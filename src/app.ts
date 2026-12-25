@@ -34,7 +34,17 @@ app.use(
   }),
 );
 
-app.use(cors({ origin: env.corsOrigin || false, methods: ["GET"], allowedHeaders: ["Content-Type"] }));
+app.use(cors({ origin: env.corsOrigin || false, methods: ["GET"], allowedHeaders: ["Content-Type", "X-Api-Key"] }));
+
+if (env.apiKey) {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.headers["x-api-key"] !== env.apiKey) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    next();
+  });
+}
 app.use(express.json({ limit: "10kb" }));
 
 const globalLimit = rateLimit({
