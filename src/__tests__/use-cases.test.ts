@@ -1,4 +1,4 @@
-import type { IAircraftsRepository } from "../repositories/aircrafts.repository.interface";
+import type { IReadAircraftsRepository } from "../repositories/read-aircrafts.repository.interface";
 import { GetAircraftHistoryUseCase } from "../use-cases.ts/get-aircraft-history-use-case";
 import { GetAircraftRouteUseCase } from "../use-cases.ts/get-aircraft-route-use-case";
 import { GetHelicoptersUseCase } from "../use-cases.ts/get-helicopters-use-case";
@@ -10,16 +10,11 @@ jest.mock("../lib/aircraft-cache", () => ({
 
 import { getCache } from "../lib/aircraft-cache";
 
-function makeRepo(): jest.Mocked<IAircraftsRepository> {
+function makeRepo(): jest.Mocked<IReadAircraftsRepository> {
   return {
-    savePosition: jest.fn(),
-    saveAircraft: jest.fn(),
-    saveDailyFlight: jest.fn(),
     findToday: jest.fn().mockResolvedValue([]),
     findByDate: jest.fn().mockResolvedValue([]),
     findRoute: jest.fn().mockResolvedValue([]),
-    deleteOldPositions: jest.fn().mockResolvedValue(0),
-    deleteOldDailyFlights: jest.fn().mockResolvedValue(0),
   };
 }
 

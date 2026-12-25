@@ -1,4 +1,3 @@
-import { getDistricts } from "../lib/sector-grid";
 import type { INoiseDistrictsRepository } from "../repositories/noise-districts.repository.interface";
 import { brtDateString } from "../utils/brt";
 
@@ -12,6 +11,8 @@ export interface NoiseDistrictRow {
   maxResidents80: number;
   leq: number; // Leq helicópteros normalizado em 24 h, dB(A)
 }
+
+type DistrictGeo = { code: string; lat: number | null; lon: number | null };
 
 /**
  * Leq(helicopter, 24h) calculado a partir do acúmulo diário de exposição por banda.
@@ -34,13 +35,16 @@ function leqFromSecs(sec60: number, sec70: number, sec80: number): number {
 }
 
 export class GetNoiseDistrictsUseCase {
-  constructor(private noiseRepo: INoiseDistrictsRepository) {}
+  constructor(
+    private noiseRepo: INoiseDistrictsRepository,
+    private getDistrictsFn: () => DistrictGeo[],
+  ) {}
 
   async execute(date?: string): Promise<{ date: string; districts: NoiseDistrictRow[] }> {
     const targetDate = date ?? brtDateString(new Date());
     const rows = await this.noiseRepo.getByDate(targetDate);
 
-    const districtMap = new Map(getDistricts().map((d) => [d.code, d]));
+    const districtMap = new Map(this.getDistrictsFn().map((d) => [d.code, d]));
 
     const districts: NoiseDistrictRow[] = rows.map((r) => {
       const info = districtMap.get(r.district_code);

@@ -63,4 +63,11 @@ export class NoiseDistrictsRepository implements INoiseDistrictsRepository {
       orderBy: [{ max_residents70: "desc" }, { sec70: "desc" }],
     });
   }
+
+  async deleteOldNoise(beforeDate: string): Promise<number> {
+    const result = await prisma.noiseDailyDistrict.deleteMany({
+      where: { flight_date: { lt: beforeDate } },
+    });
+    return result.count;
+  }
 }

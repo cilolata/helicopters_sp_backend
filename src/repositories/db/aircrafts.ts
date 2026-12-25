@@ -1,8 +1,9 @@
 import prisma from "../../config/database";
 import type { AircraftDB } from "../../entities/models/aircraft.interface";
+import type { IAircraftsRepository } from "../aircrafts.repository.interface";
 import { brtDateString, brtMidnightCutoff, brtMonthStart } from "../../utils/brt";
 
-export class AircraftsRepository {
+export class AircraftsRepository implements IAircraftsRepository {
   async findToday(city = "SP") {
     return this.findByDate(brtDateString(), city);
   }

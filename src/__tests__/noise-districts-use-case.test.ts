@@ -1,9 +1,10 @@
 import type { Dump1090Response } from "../entities/models/aircraft.interface";
+import { updateCache } from "../lib/aircraft-cache";
 import { HELIPAD_ALT_FT } from "../lib/noise-model";
 import type { SectorGrid } from "../lib/sector-grid";
 import { setSectorGrid } from "../lib/sector-grid";
-import type { IAircraftsRepository } from "../repositories/aircrafts.repository.interface";
 import type { INoiseDistrictsRepository } from "../repositories/noise-districts.repository.interface";
+import type { IWriteAircraftsRepository } from "../repositories/write-aircrafts.repository.interface";
 import { SaveAircraftUseCase } from "../use-cases.ts/save-aircrafts";
 
 // ---- Fixtures ---------------------------------------------------------------
@@ -31,20 +32,16 @@ const sectorFixture: SectorGrid = {
 
 const testRegistry = new Set(["PPAIS", "PPDUM"]);
 
-const mockRepo: IAircraftsRepository = {
+const mockRepo: IWriteAircraftsRepository = {
   savePosition: jest.fn().mockResolvedValue(undefined),
   saveAircraft: jest.fn().mockResolvedValue(undefined),
   saveDailyFlight: jest.fn().mockResolvedValue(undefined),
-  findToday: jest.fn().mockResolvedValue([]),
-  findByDate: jest.fn().mockResolvedValue([]),
-  findRoute: jest.fn().mockResolvedValue([]),
-  deleteOldPositions: jest.fn().mockResolvedValue(0),
-  deleteOldDailyFlights: jest.fn().mockResolvedValue(0),
 };
 
 const mockNoiseRepo: INoiseDistrictsRepository = {
   increment: jest.fn().mockResolvedValue(undefined),
   getByDate: jest.fn().mockResolvedValue([]),
+  deleteOldNoise: jest.fn().mockResolvedValue(0),
 };
 
 // ---- Helpers ----------------------------------------------------------------

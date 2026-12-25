@@ -27,4 +27,6 @@ export interface INoiseDistrictsRepository {
       max_residents80: number;
     }>
   >;
+
+  deleteOldNoise(beforeDate: string): Promise<number>;
 }

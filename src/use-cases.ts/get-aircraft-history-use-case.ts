@@ -1,7 +1,7 @@
-import type { IAircraftsRepository } from "../repositories/aircrafts.repository.interface";
+import type { IReadAircraftsRepository } from "../repositories/read-aircrafts.repository.interface";
 
 export class GetAircraftHistoryUseCase {
-  constructor(private repository: IAircraftsRepository) {}
+  constructor(private repository: IReadAircraftsRepository) {}
 
   async execute(date: string, city = "SP") {
     return this.repository.findByDate(date, city);

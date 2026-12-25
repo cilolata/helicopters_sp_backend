@@ -1,20 +1,11 @@
-import type { AircraftDB } from "../entities/models/aircraft.interface";
+import type { ICleanupAircraftsRepository } from "./cleanup.repository.interface";
+import type { IReadAircraftsRepository } from "./read-aircrafts.repository.interface";
+import type { IWriteAircraftsRepository } from "./write-aircrafts.repository.interface";
 
-export interface IAircraftsRepository {
-  findToday(city?: string): Promise<unknown[]>;
-  findByDate(dateStr: string, city?: string): Promise<unknown[]>;
-  findRoute(icao_hex: string): Promise<{ lat: number; lon: number; captured_at: Date }[]>;
-  savePosition(icao_hex: string, lat: number, lon: number, altitude: number | null): Promise<void>;
-  saveDailyFlight(
-    icao_hex: string,
-    flight_date: string,
-    now: Date,
-    lat: number,
-    lon: number,
-    altitude: number | null,
-    city?: string,
-  ): Promise<void>;
-  saveAircraft(aircraft: AircraftDB): Promise<void>;
-  deleteOldPositions(): Promise<number>;
-  deleteOldDailyFlights(): Promise<number>;
-}
+export type { ICleanupAircraftsRepository } from "./cleanup.repository.interface";
+export type { IReadAircraftsRepository } from "./read-aircrafts.repository.interface";
+export type { IWriteAircraftsRepository } from "./write-aircrafts.repository.interface";
+
+export type IAircraftsRepository = IReadAircraftsRepository &
+  IWriteAircraftsRepository &
+  ICleanupAircraftsRepository;

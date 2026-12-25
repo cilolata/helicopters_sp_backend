@@ -1,5 +1,5 @@
 import type { SectorGrid } from "../lib/sector-grid";
-import { setSectorGrid } from "../lib/sector-grid";
+import { getDistricts, setSectorGrid } from "../lib/sector-grid";
 import type { INoiseDistrictsRepository } from "../repositories/noise-districts.repository.interface";
 import { GetNoiseDistrictsUseCase } from "../use-cases.ts/get-noise-districts-use-case";
 
@@ -57,6 +57,7 @@ const mockRows = [
 const mockRepo: INoiseDistrictsRepository = {
   increment: jest.fn(),
   getByDate: jest.fn().mockResolvedValue(mockRows),
+  deleteOldNoise: jest.fn().mockResolvedValue(0),
 };
 
 // ---- Tests ------------------------------------------------------------------
@@ -73,20 +74,20 @@ describe("GetNoiseDistrictsUseCase", () => {
   });
 
   it("retorna a data passada como parâmetro", async () => {
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     const result = await uc.execute("2025-01-15");
     expect(result.date).toBe("2025-01-15");
   });
 
   it("usa data BRT atual quando não passada", async () => {
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     const result = await uc.execute();
     expect(result.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(mockRepo.getByDate).toHaveBeenCalledWith(result.date);
   });
 
   it("mapeia max_residents60/70/80 para maxResidents60/70/80 sem divisão", async () => {
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     const { districts } = await uc.execute("2025-01-15");
     const d = districts.find((r) => r.code === "355030885")!;
     expect(d.maxResidents60).toBe(4200);
@@ -95,7 +96,7 @@ describe("GetNoiseDistrictsUseCase", () => {
   });
 
   it("enriquece lat/lon a partir do grid de setores", async () => {
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     const { districts } = await uc.execute("2025-01-15");
     const moema = districts.find((r) => r.code === "355030885")!;
     expect(moema.lat).toBe(-23.55);
@@ -104,7 +105,7 @@ describe("GetNoiseDistrictsUseCase", () => {
 
   it("retorna lat/lon nulos quando o distrito não está no grid", async () => {
     setSectorGrid(null);
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     const { districts } = await uc.execute("2025-01-15");
     for (const d of districts) {
       expect(d.lat).toBeNull();
@@ -114,13 +115,13 @@ describe("GetNoiseDistrictsUseCase", () => {
 
   it("retorna lista vazia quando não há dados para a data", async () => {
     (mockRepo.getByDate as jest.Mock).mockResolvedValueOnce([]);
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     const { districts } = await uc.execute("2025-01-15");
     expect(districts).toEqual([]);
   });
 
   it("processa múltiplos distritos corretamente", async () => {
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     const { districts } = await uc.execute("2025-01-15");
     expect(districts).toHaveLength(2);
     const saude = districts.find((r) => r.code === "355030886")!;
@@ -129,7 +130,7 @@ describe("GetNoiseDistrictsUseCase", () => {
   });
 
   it("chama getByDate com a data correta", async () => {
-    const uc = new GetNoiseDistrictsUseCase(mockRepo);
+    const uc = new GetNoiseDistrictsUseCase(mockRepo, getDistricts);
     await uc.execute("2025-06-30");
     expect(mockRepo.getByDate).toHaveBeenCalledWith("2025-06-30");
   });

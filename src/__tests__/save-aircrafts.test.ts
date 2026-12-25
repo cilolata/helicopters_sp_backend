@@ -1,20 +1,15 @@
 import type { Dump1090Response } from "../entities/models/aircraft.interface";
 import { env } from "../env";
-import { getCache } from "../lib/aircraft-cache";
-import type { IAircraftsRepository } from "../repositories/aircrafts.repository.interface";
+import { getCache, updateCache } from "../lib/aircraft-cache";
+import type { IWriteAircraftsRepository } from "../repositories/write-aircrafts.repository.interface";
 import { SaveAircraftUseCase } from "../use-cases.ts/save-aircrafts";
 
 const testRegistry = new Set(["PPAIS", "PPDUM", "PRAEL"]);
 
-const mockRepo: IAircraftsRepository = {
+const mockRepo: IWriteAircraftsRepository = {
   savePosition: jest.fn().mockResolvedValue(undefined),
   saveAircraft: jest.fn().mockResolvedValue(undefined),
   saveDailyFlight: jest.fn().mockResolvedValue(undefined),
-  findToday: jest.fn().mockResolvedValue([]),
-  findByDate: jest.fn().mockResolvedValue([]),
-  findRoute: jest.fn().mockResolvedValue([]),
-  deleteOldPositions: jest.fn().mockResolvedValue(0),
-  deleteOldDailyFlights: jest.fn().mockResolvedValue(0),
 };
 
 const validHelicopter = {
@@ -37,7 +32,7 @@ describe("SaveAircraftUseCase — filtragem de helicópteros", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    useCase = new SaveAircraftUseCase(mockRepo, testRegistry);
+    useCase = new SaveAircraftUseCase(mockRepo, testRegistry, undefined, updateCache);
   });
 
   it("aceita aeronave com matrícula ANAC de helicóptero (PP-AIS → PPAIS)", async () => {
