@@ -216,6 +216,26 @@ describe("SaveAircraftUseCase — categoria ADS-B A7", () => {
   });
 });
 
+describe("SaveAircraftUseCase — injeção de cacheUpdate", () => {
+  it("chama a função cacheUpdate injetada com o array de aeronaves ao vivo", async () => {
+    const cacheUpdate = jest.fn();
+    const useCase = new SaveAircraftUseCase(mockRepo, testRegistry, undefined, cacheUpdate);
+    await useCase.execute(makeResponse());
+    expect(cacheUpdate).toHaveBeenCalledTimes(1);
+    const [live] = cacheUpdate.mock.calls[0];
+    expect(live).toHaveLength(1);
+    expect(live[0].icao_hex).toBe("E48832");
+  });
+
+  it("chama cacheUpdate com array vazio quando nenhuma aeronave passa nos filtros", async () => {
+    const cacheUpdate = jest.fn();
+    const useCase = new SaveAircraftUseCase(mockRepo, testRegistry, undefined, cacheUpdate);
+    await useCase.execute(makeResponse({ flight: "DESCONHECIDO" }));
+    expect(cacheUpdate).toHaveBeenCalledTimes(1);
+    expect(cacheUpdate.mock.calls[0][0]).toHaveLength(0);
+  });
+});
+
 describe("SaveAircraftUseCase — integridade dos dados salvos", () => {
   let useCase: SaveAircraftUseCase;
 
