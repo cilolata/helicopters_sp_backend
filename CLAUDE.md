@@ -78,13 +78,16 @@ src/
   middlewares/
     api-key.ts                   # X-Api-Key auth (enabled only when API_KEY env var is set)
   repositories/
-    aircrafts.repository.interface.ts
-    noise-districts.repository.interface.ts  # INoiseDistrictsRepository
+    aircrafts.repository.interface.ts            # IAircraftsRepository = union of the three below
+    read-aircrafts.repository.interface.ts       # IReadAircraftsRepository (findToday, findByDate, findRoute)
+    write-aircrafts.repository.interface.ts      # IWriteAircraftsRepository (savePosition, saveDailyFlight, saveAircraft)
+    cleanup.repository.interface.ts             # ICleanupAircraftsRepository (deleteOldPositions, deleteOldDailyFlights)
+    noise-districts.repository.interface.ts     # INoiseDistrictsRepository (increment, getByDate, deleteOldNoise)
     db/
-      aircrafts.ts               # Prisma implementation
-      noise-districts.ts         # INSERT … ON CONFLICT DO UPDATE SET max_residents = GREATEST(…)
+      aircrafts.ts               # Prisma implementation; implements IAircraftsRepository
+      noise-districts.ts         # INSERT … ON CONFLICT DO UPDATE SET max_residents = GREATEST(…); deleteOldNoise
   use-cases.ts/                  # Business logic (directory name ends in .ts — do not rename)
-    save-aircrafts.ts            # Main ingest pipeline + noise exposure dispatch
+    save-aircrafts.ts            # Main ingest pipeline; injects cacheUpdate + ComputeExposureFn; noise extracted to persistNoiseExposure()
     get-helicopters-use-case.ts
     get-today-aircrafts-use-case.ts
     get-aircraft-history-use-case.ts
@@ -97,8 +100,8 @@ src/
     noise-model.ts               # ISO 9613-2: noiseRadiusM, overlapFraction, effectiveAltFt, SECTOR_R
     sector-grid.ts               # 26 889-sector grid + computeDistrictExposure + loadSectorGrid
   utils/
-    scheduler.ts                 # Polling loop + response normalizers (normalizeFR24, normalizeResponse, mergeAircraft — exported)
-    cleanup.ts                   # Nightly position + monthly daily_flight cleanup
+    scheduler.ts                 # Polling loop + response normalizers (normalizeFR24, normalizeResponse, mergeAircraft — exported); AUTH_PROVIDERS extensible map for per-source headers
+    cleanup.ts                   # Nightly cleanup via ICleanupAircraftsRepository + INoiseDistrictsRepository.deleteOldNoise
     brt.ts                       # BRT timezone helpers (brtDateString, brtMidnightCutoff, brtMonthStart)
   __tests__/
     save-aircrafts.test.ts       # SaveAircraftUseCase unit tests (mocks repo + registry)

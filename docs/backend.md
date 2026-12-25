@@ -35,11 +35,14 @@ src/
   middlewares/
     api-key.ts                  # autenticação por X-Api-Key (opcional; ativado se API_KEY definida)
   repositories/
-    aircrafts.repository.interface.ts
-    noise-districts.repository.interface.ts   # INoiseDistrictsRepository
+    aircrafts.repository.interface.ts         # IAircraftsRepository = union dos três abaixo
+    read-aircrafts.repository.interface.ts    # IReadAircraftsRepository (findToday, findByDate, findRoute)
+    write-aircrafts.repository.interface.ts   # IWriteAircraftsRepository (savePosition, saveDailyFlight, saveAircraft)
+    cleanup.repository.interface.ts           # ICleanupAircraftsRepository (deleteOldPositions, deleteOldDailyFlights)
+    noise-districts.repository.interface.ts   # INoiseDistrictsRepository (increment, getByDate, deleteOldNoise)
     db/
-      aircrafts.ts              # implementação Prisma para aeronaves
-      noise-districts.ts        # INSERT … ON CONFLICT com GREATEST para max_residents*
+      aircrafts.ts              # implementação Prisma; implements IAircraftsRepository
+      noise-districts.ts        # INSERT … ON CONFLICT com GREATEST para max_residents*; deleteOldNoise
   use-cases.ts/
     save-aircrafts.ts           # pipeline principal de ingestão + disparo de ruído
     get-noise-districts-use-case.ts           # lê max_residents* ordenado por max_residents70 DESC
@@ -144,7 +147,7 @@ Schema em `prisma/schema.prisma`.
    - `SP_STATE_BOUNDS` — fora do estado de SP → descartado (não entra nem no cache).
    - `SP_CITY_BOUNDS` — município de SP → `savePosition` + `saveDailyFlight` + `saveAircraft` + cache com `city='SP'`.
    - Estado SP fora do município → `savePosition` apenas + cache com `city='SP_STATE'` (não aparece em `GET /aircrafts`).
-6. `cleanup.ts` deleta posições anteriores ao dia BRT atual, agendando-se via `setTimeout` para a próxima meia-noite BRT.
+6. `cleanup.ts` deleta posições anteriores ao dia BRT atual via `ICleanupAircraftsRepository.deleteOldPositions/deleteOldDailyFlights` e ruído do mês anterior via `INoiseDistrictsRepository.deleteOldNoise`, agendando-se via `setTimeout` para a próxima meia-noite BRT.
 
 ---
 
@@ -250,6 +253,7 @@ Para cada distrito atingido:
 interface INoiseDistrictsRepository {
   increment(date: string, rows: NoiseDistrictRow[]): Promise<void>
   getByDate(date: string): Promise<NoiseDistrictRecord[]>
+  deleteOldNoise(beforeDate: string): Promise<number>
 }
 ```
 
@@ -257,7 +261,7 @@ A implementação (`src/repositories/db/noise-districts.ts`) usa `prisma.$execut
 
 ### Integração no pipeline
 
-`SaveAircraftUseCase` chama `computeDistrictExposure()` a cada poll e passa os resultados para `noiseRepo.increment()` junto com a data BRT. O endpoint `GET /noise-districts?date=` delega para `GetNoiseDistrictsUseCase`, que lê `max_residents60/70/80` e retorna os distritos ordenados por `max_residents70 DESC`.
+`SaveAircraftUseCase` delega a computação de exposição a um `ComputeExposureFn` injetado (padrão: `computeDistrictExposure` + `getDistricts` via factory) e persiste via `persistNoiseExposure()` — método privado separado do fluxo principal de save. Erros de ruído são capturados internamente e não afetam a ingestão. O endpoint `GET /noise-districts?date=` delega para `GetNoiseDistrictsUseCase`, que recebe `getDistrictsFn` injetado pela factory e retorna os distritos ordenados por `max_residents70 DESC`.
 
 ---
 
