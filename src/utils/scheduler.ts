@@ -47,20 +47,20 @@ function buildHeaders(url: string): Record<string, string> {
     Accept: "application/json",
   };
   if (url.includes("adsb.lol") && env.adsbLolKey) {
-    headers["Authorization"] = `Bearer ${env.adsbLolKey}`;
+    headers.Authorization = `Bearer ${env.adsbLolKey}`;
   } else if (url.includes("fr24api.flightradar24.com") && env.fr24Token) {
-    headers["Authorization"] = `Bearer ${env.fr24Token}`;
+    headers.Authorization = `Bearer ${env.fr24Token}`;
     headers["Accept-Version"] = "v1";
   } else if (url.includes("opensky-network.org") && env.openSkyUser && env.openSkyPass) {
     const b64 = Buffer.from(`${env.openSkyUser}:${env.openSkyPass}`).toString("base64");
-    headers["Authorization"] = `Basic ${b64}`;
+    headers.Authorization = `Basic ${b64}`;
   }
   return headers;
 }
 
 function resolveBackoffMs(res: Response): number {
-  const retryAfter = parseInt(res.headers.get("Retry-After") ?? "");
-  const rlReset = parseInt(res.headers.get("x-ratelimit-reset") ?? "");
+  const retryAfter = parseInt(res.headers.get("Retry-After") ?? "", 10);
+  const rlReset = parseInt(res.headers.get("x-ratelimit-reset") ?? "", 10);
   if (Number.isFinite(retryAfter) && retryAfter > 0) return retryAfter * 1000;
   if (Number.isFinite(rlReset) && rlReset > 0) return rlReset * 1000;
   return BACKOFF_DEFAULT_MS;
@@ -108,7 +108,7 @@ async function fetchSource(url: string, label: string): Promise<AircraftRaw[]> {
     sourceBackoffUntil.delete(label);
 
     // proactive quota warning
-    const remaining = parseInt(res.headers.get("x-ratelimit-remaining") ?? "");
+    const remaining = parseInt(res.headers.get("x-ratelimit-remaining") ?? "", 10);
     if (Number.isFinite(remaining) && remaining <= LOW_QUOTA_THRESHOLD && remaining > 0) {
       console.warn(`⚠️  ${label}: cota diária baixa — ${remaining} requisições restantes`);
     }

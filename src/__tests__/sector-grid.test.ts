@@ -55,8 +55,8 @@ describe("computeDistrictExposure", () => {
 
     const d0 = result.get(0);
     expect(d0).toBeDefined();
-    expect(d0!.sec70).toBe(POLL);
-    expect(d0!.personSec70).toBeGreaterThan(0);
+    expect(d0?.sec70).toBe(POLL);
+    expect(d0?.personSec70).toBeGreaterThan(0);
 
     // d1 está a ~17 km — fora do raio R70 ≈ 848 m
     const d1 = result.get(1);
@@ -80,7 +80,7 @@ describe("computeDistrictExposure", () => {
     const result = computeDistrictExposure([ac], POLL);
     const d0 = result.get(0);
     expect(d0).toBeDefined();
-    expect(d0!.sec60).toBe(POLL);
+    expect(d0?.sec60).toBe(POLL);
   });
 });
 
@@ -117,8 +117,8 @@ describe("computeDistrictExposure — peakResidents60/70/80", () => {
     const ac = { lat: -23.55, lon: -46.63, altitude: undefined };
     const single = computeDistrictExposure([ac], POLL);
     const double = computeDistrictExposure([ac, ac], POLL);
-    expect(double.get(0)!.peakResidents70).toBe(single.get(0)!.peakResidents70);
-    expect(double.get(0)!.peakResidents60).toBe(single.get(0)!.peakResidents60);
+    expect(double.get(0)?.peakResidents70).toBe(single.get(0)?.peakResidents70);
+    expect(double.get(0)?.peakResidents60).toBe(single.get(0)?.peakResidents60);
   });
 
   it("dois helicópteros em setores distintos do mesmo distrito: peakResidents ≥ qualquer um sozinho", () => {
@@ -128,7 +128,7 @@ describe("computeDistrictExposure — peakResidents60/70/80", () => {
     const r1 = computeDistrictExposure([ac1], POLL);
     const rBoth = computeDistrictExposure([ac0, ac1], POLL);
     const best = Math.max(r0.get(0)?.peakResidents70 ?? 0, r1.get(0)?.peakResidents70 ?? 0);
-    expect(rBoth.get(0)!.peakResidents70).toBeGreaterThanOrEqual(best);
+    expect(rBoth.get(0)?.peakResidents70).toBeGreaterThanOrEqual(best);
   });
 
   it("aeronave muito alta (10 000 ft) não alcança 70 dB no solo → peakResidents70 = 0", () => {

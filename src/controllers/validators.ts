@@ -9,7 +9,7 @@ export function parseDateParam(req: Request): string | null {
   if (Array.isArray(raw)) return null;
   const date = String(raw ?? "");
   if (!DATE_RE.test(date)) return null;
-  if (isNaN(new Date(date).getTime())) return null;
+  if (Number.isNaN(new Date(date).getTime())) return null;
   return date;
 }
 
